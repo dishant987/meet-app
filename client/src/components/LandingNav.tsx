@@ -15,27 +15,61 @@ const SECTIONS = [
   { id: "faq", label: "FAQ" },
 ];
 
-/** Which section is in the middle of the screen right now. */
+/** The section under a line 40% down the screen, or null between / above sections. */
+function sectionAtReadingLine() {
+  const line = innerHeight * 0.4;
+  for (const s of SECTIONS) {
+    const r = document.getElementById(s.id)?.getBoundingClientRect();
+    if (r && r.top <= line && r.bottom > line) return s.id;
+  }
+  return null;
+}
+
+/**
+ * Which section you're reading. Worked out from the scroll position each frame, so it's never stale.
+ * `goTo(id)`: after a click, show that section straight away and ignore the sections the smooth scroll
+ * passes on the way (otherwise the highlight slides left and right) until scrolling stops.
+ */
 function useActiveSection() {
   const [active, setActive] = useState<string | null>(null);
+  const locked = useRef<string | null>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (!("IntersectionObserver" in window)) return;
-    const io = new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && setActive(e.target.id)),
-      { rootMargin: "-45% 0px -50% 0px" },
-    );
-    SECTIONS.forEach((s) => {
-      const el = document.getElementById(s.id);
-      if (el) io.observe(el);
-    });
-    const top = () => scrollY < 200 && setActive(null);
-    addEventListener("scroll", top, { passive: true });
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      if (!locked.current) setActive(sectionAtReadingLine());
+    };
+    const onScroll = () => {
+      if (locked.current) {
+        // still travelling to the clicked section: unlock once scrolling has stopped for a moment
+        if (settle.current) clearTimeout(settle.current);
+        settle.current = setTimeout(() => {
+          locked.current = null;
+          update();
+        }, 150);
+        return;
+      }
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", onScroll, { passive: true });
     return () => {
-      io.disconnect();
-      removeEventListener("scroll", top);
+      removeEventListener("scroll", onScroll);
+      removeEventListener("resize", onScroll);
+      cancelAnimationFrame(raf);
+      if (settle.current) clearTimeout(settle.current);
     };
   }, []);
-  return active;
+  const goTo = (id: string) => {
+    locked.current = id;
+    setActive(id);
+    // already there (no scroll will happen): unlock soon anyway
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => (locked.current = null), 1500);
+  };
+  return { active, goTo };
 }
 
 function useScrolled() {
@@ -53,7 +87,7 @@ function useScrolled() {
  * The section links, with one soft highlight that slides to the link under the mouse
  * (or rests on the section you're reading).
  */
-function SectionLinks({ active }: { active: string | null }) {
+function SectionLinks({ active, goTo }: { active: string | null; goTo: (id: string) => void }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [box, setBox] = useState<{ left: number; width: number } | null>(null);
   const refs = useRef<Record<string, HTMLAnchorElement | null>>({});
@@ -87,7 +121,9 @@ function SectionLinks({ active }: { active: string | null }) {
           }}
           href={`#${s.id}`}
           onMouseEnter={() => setHovered(s.id)}
-          onFocus={() => setHovered(s.id)}
+          onClick={() => goTo(s.id)}
+          // keyboard focus moves the highlight; a mouse click's focus must not keep it pinned there
+          onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHovered(s.id)}
           onBlur={() => setHovered(null)}
           aria-current={active === s.id ? "true" : undefined}
           className={cn(
@@ -110,7 +146,7 @@ const cta =
 /** Landing page navigation: a floating bar that firms up once you scroll, with a full menu on phones. */
 export function LandingNav() {
   const { user, loading } = useAuth();
-  const active = useActiveSection();
+  const { active, goTo } = useActiveSection();
   const scrolled = useScrolled();
   const [open, setOpen] = useState(false);
 
@@ -155,7 +191,7 @@ export function LandingNav() {
           <Logo />
         </Link>
 
-        <SectionLinks active={active} />
+        <SectionLinks active={active} goTo={goTo} />
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           <ThemeToggle />
@@ -178,7 +214,11 @@ export function LandingNav() {
         <div id="landing-menu" className="animate-in fade-in slide-in-from-top-2 mx-auto mt-2 max-w-6xl rounded-2xl border border-border bg-background/95 p-2 shadow-xl backdrop-blur-xl duration-200 md:hidden">
           <nav aria-label="Sections" className="flex flex-col">
             {SECTIONS.map((s) => (
-              <a key={s.id} href={`#${s.id}`} onClick={() => setOpen(false)} className="rounded-xl px-3 py-3 font-medium hover:bg-muted">
+              <a key={s.id} href={`#${s.id}`} onClick={() => {
+                  setOpen(false);
+                  goTo(s.id);
+                }}
+                className="rounded-xl px-3 py-3 font-medium hover:bg-muted">
                 {s.label}
               </a>
             ))}
