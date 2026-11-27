@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { SunIcon, type SunIconHandle } from "@animateicons/react/lucide/sun-icon";
 import { MoonIcon } from "@animateicons/react/lucide/moon-icon";
 import { MonitorIcon } from "@animateicons/react/lucide/monitor-icon";
@@ -12,14 +13,17 @@ const OPTIONS: { value: ThemeChoice; label: string; Icon: typeof SunIcon }[] = [
   { value: "system", label: "Same as device", Icon: MonitorIcon },
 ];
 
-function Option({ value, label, Icon, checked }: (typeof OPTIONS)[number] & { checked: boolean }) {
+function Option({ value, label, Icon, checked, onPick }: (typeof OPTIONS)[number] & { checked: boolean; onPick: () => void }) {
   const { ref, hover } = useIconHover<SunIconHandle>();
   return (
     <button
       type="button"
       role="radio"
       aria-checked={checked}
-      onClick={() => setChoice(value)}
+      onClick={() => {
+        setChoice(value);
+        onPick(); // picked: close the menu
+      }}
       {...hover}
       className={cn(
         "flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none",
@@ -37,8 +41,9 @@ export function ThemeToggle() {
   const { choice, dark } = useTheme();
   const Current = dark ? MoonIcon : SunIcon;
   const trigger = useIconHover<SunIconHandle>();
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -51,7 +56,7 @@ export function ThemeToggle() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-48 rounded-2xl p-1.5" role="radiogroup" aria-label="Theme">
         {OPTIONS.map((o) => (
-          <Option key={o.value} {...o} checked={choice === o.value} />
+          <Option key={o.value} {...o} checked={choice === o.value} onPick={() => setOpen(false)} />
         ))}
       </PopoverContent>
     </Popover>

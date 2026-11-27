@@ -226,10 +226,51 @@ input:-webkit-autofill:focus {
 /* gentle bob for the floating preview cards */
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .bob { animation: bob 6s ease-in-out infinite; }
+/* hero headline: words take turns in one grid cell (cell keeps the widest word, so nothing jumps) */
+.word-stack { display: grid; }
+.word-stack > * { grid-area: 1 / 1; opacity: 0; transform: translateY(0.45em); filter: blur(6px); transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s ease; }
+.word-stack > [data-on] { opacity: 1; transform: none; filter: none; }
+/* highlighter under the active phrase: one stroke per line when it wraps, drawn again each time */
+.hl { background: linear-gradient(oklch(0.9 0.19 125 / 0.55), oklch(0.9 0.19 125 / 0.55)) no-repeat 0 92% / 0% 0.36em; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0 0.06em; border-radius: 0.2em; }
+@keyframes hl-draw { to { background-size: 100% 0.36em; } }
+.word-stack > [data-on] .hl { animation: hl-draw 0.8s 0.25s cubic-bezier(0.6, 0, 0.2, 1) forwards; }
+/* endless language strip */
+@keyframes marquee { to { transform: translateX(-50%); } }
+.marquee { animation: marquee 38s linear infinite; }
+.marquee-wrap:hover .marquee { animation-play-state: paused; }
+/* bento demos start when their card scrolls into view */
+@keyframes grow-x { from { transform: scaleX(0); } }
+[data-shown] .grow-x { animation: grow-x 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--d, 0ms); transform-origin: left; }
+@keyframes draw-stroke { from { stroke-dashoffset: var(--len, 600); } to { stroke-dashoffset: 0; } }
+.draw-path { stroke-dasharray: var(--len, 600); stroke-dashoffset: var(--len, 600); }
+[data-shown] .draw-path { animation: draw-stroke 1.6s cubic-bezier(0.6, 0, 0.3, 1) forwards; animation-delay: var(--d, 0ms); }
+@keyframes check-pop { 0% { transform: scale(0); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
+[data-shown] .check-pop { animation: check-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; animation-delay: var(--d, 0ms); }
+@keyframes strike { from { background-size: 0 1.5px; } to { background-size: 100% 1.5px; } }
+[data-shown] .strike { background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1.5px; animation: strike 0.5s ease forwards; animation-delay: var(--d, 0ms); }
+/* cards: a soft light follows the pointer (--mx/--my set from JS) */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; transition: opacity 0.3s; background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), oklch(0.9 0.19 125 / 0.1), transparent 45%); }
+.spotlight:hover::before { opacity: 1; }
+/* hero mockup tilts toward the pointer (--rx/--ry set from JS) */
+.tilt { transform: perspective(1400px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); transform-style: preserve-3d; }
+/* glowing border that travels around the final call to action */
+@property --angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@keyframes spin-angle { to { --angle: 360deg; } }
+.glow-border { position: relative; }
+.glow-border::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none; background: conic-gradient(from var(--angle), transparent 70%, oklch(0.9 0.19 125 / 0.9), transparent 85%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: spin-angle 6s linear infinite; }
+/* lines inside a demo rise in once the card is shown */
+[data-shown] .rise { animation: tick-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--d, 0ms); }
+/* how-it-works line fills as the steps appear */
+[data-shown] .fill-line { animation: grow-x 1.4s cubic-bezier(0.6, 0, 0.2, 1) 0.2s both; transform-origin: left; }
 @media (prefers-reduced-motion: reduce) {
   .reveal { opacity: 1; transform: none; transition: none; }
-  .marker-draw, .drift, .tick-in, .bob { animation: none; }
+  .marker-draw, .drift, .tick-in, .bob, .marquee, .glow-border::after { animation: none; }
   .caret::after { animation: none; }
+  .word-stack > * { transition: none; filter: none; }
+  .word-stack > [data-on] .hl { animation: none; background-size: 100% 0.36em; }
+  [data-shown] .grow-x, [data-shown] .draw-path, [data-shown] .check-pop, [data-shown] .strike, [data-shown] .fill-line { animation-duration: 1ms; animation-delay: 0ms; }
+  .tilt { transform: none; }
 }
 
 html { scroll-behavior: smooth; }

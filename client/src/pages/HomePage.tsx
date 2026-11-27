@@ -2,12 +2,11 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Link, useNavigate } from "react-router";
 import {
   ArrowRight,
-  CalendarPlus,
   Captions,
   Check,
   ChevronDown,
-  DoorOpen,
   Film,
+  Languages,
   Laptop,
   Loader2,
   Lock,
@@ -18,6 +17,7 @@ import {
   Smartphone,
   Tablet,
   Video,
+  Vote,
 } from "lucide-react";
 import { cn } from "cn";
 import { Logo } from "@/components/Logo";
@@ -28,7 +28,9 @@ import { useStartMeeting } from "@/lib/useStartMeeting";
 import { PeriodSwitch, PlanCards, planButton, yearlySaving, type Period } from "@/components/PlanCards";
 import { Skeleton } from "@/components/ui/skeleton";
 import { billingApi, type PublicPlan } from "@/lib/api";
+import { FeatureBento, LanguageMarquee, Stats } from "@/components/landing/LandingParts";
 
+const YEAR = new Date().getFullYear();
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const delay = (ms: number) => ({ ["--reveal-delay" as string]: `${ms}ms` });
 
@@ -69,11 +71,12 @@ const PEOPLE = [
   { initials: "SL", name: "Sara", grad: "from-cyan-300 to-sky-500" },
   { initials: "AM", name: "Aman", grad: "from-emerald-300 to-teal-500" },
 ];
+// `hi`: the same line as a Hindi reader sees it with "Show in हिन्दी"
 const LINES = [
-  { who: 0, text: "Let's ship the new onboarding on Thursday." },
-  { who: 1, text: "Designs are ready, I'll start on Monday." },
-  { who: 2, text: "I'll finish the invite API by Wednesday." },
-  { who: 3, text: "QA can test on Thursday morning." },
+  { who: 0, text: "Let's ship the new onboarding on Thursday.", hi: "नया ऑनबोर्डिंग गुरुवार को शिप करते हैं।" },
+  { who: 1, text: "Designs are ready, I'll start on Monday.", hi: "डिज़ाइन तैयार हैं, मैं सोमवार से शुरू करूँगा।" },
+  { who: 2, text: "I'll finish the invite API by Wednesday.", hi: "मैं बुधवार तक इनवाइट API पूरा कर दूँगी।" },
+  { who: 3, text: "QA can test on Thursday morning.", hi: "QA गुरुवार सुबह टेस्ट कर सकता है।" },
 ];
 
 /** Captions that type themselves, one speaker after another. Reduced motion: whole lines, no typing. */
@@ -100,13 +103,66 @@ function useTypedCaptions() {
     return () => clearTimeout(t);
   }, [line, chars]);
   const current = LINES[line]!;
-  return { speaker: current.who, text: current.text.slice(0, chars), typing: chars < current.text.length };
+  return { speaker: current.who, text: current.text.slice(0, chars), typing: chars < current.text.length, hi: current.hi };
+}
+
+/** Tilts an element toward the mouse (fine pointers only; nothing with reduced motion). */
+function useTilt<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || reducedMotion() || !matchMedia("(pointer: fine)").matches) return;
+    const move = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5;
+      const y = (e.clientY - r.top) / r.height - 0.5;
+      el.style.setProperty("--ry", `${(x * 8).toFixed(2)}deg`);
+      el.style.setProperty("--rx", `${(-y * 6).toFixed(2)}deg`);
+    };
+    const leave = () => {
+      el.style.setProperty("--ry", "0deg");
+      el.style.setProperty("--rx", "0deg");
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+  return ref;
+}
+
+const HERO_WORDS = ["take notes for you.", "speak every language.", "remember everything."];
+
+/** "Meetings that ___": the words take turns (only the first one with reduced motion). */
+function RotatingWords() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (reducedMotion()) return;
+    const t = setInterval(() => setI((x) => (x + 1) % HERO_WORDS.length), 2800);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <>
+      <span className="sr-only">{HERO_WORDS[0]}</span>
+      {/* block: the phrase gets its own line(s); the cell is as tall as the longest phrase, so nothing below jumps */}
+      <span className="word-stack" aria-hidden>
+        {HERO_WORDS.map((w, k) => (
+          <span key={w} data-on={k === i ? "" : undefined}>
+            <span className="hl">{w}</span>
+          </span>
+        ))}
+      </span>
+    </>
+  );
 }
 
 function ProductPreview() {
-  const { speaker, text, typing } = useTypedCaptions();
+  const { speaker, text, typing, hi } = useTypedCaptions();
+  const tilt = useTilt<HTMLDivElement>();
   return (
-    <div className="relative mx-auto w-full max-w-xl lg:max-w-none" aria-hidden>
+    <div ref={tilt} className="tilt relative mx-auto w-full max-w-xl lg:max-w-none" aria-hidden>
       {/* the call */}
       <div className="dark rounded-[1.75rem] border border-white/10 bg-ink-950 p-3 text-white shadow-2xl ring-1 shadow-brand/10 ring-white/5">
         <div className="mb-3 flex items-center justify-between px-1">
@@ -139,9 +195,13 @@ function ProductPreview() {
           ))}
         </div>
         {/* live caption */}
-        <div className="mt-3 min-h-[3.25rem] rounded-2xl bg-white/[0.06] px-3 py-2 text-sm leading-snug">
+        <div className="mt-3 min-h-[4.75rem] rounded-2xl bg-white/[0.06] px-3 py-2 text-sm leading-snug">
           <span className="mr-1.5 font-semibold text-brand">{PEOPLE[speaker]!.name}</span>
           <span className={cn(typing && "caret")}>{text}</span>
+          {/* the translation appears once the sentence is finished, like in a real call */}
+          <span className={cn("mt-1 flex items-start gap-1.5 text-xs text-ink-300 transition-opacity", typing ? "opacity-0 duration-0" : "opacity-100 duration-500")}>
+            <Languages className="mt-0.5 size-3 shrink-0 text-brand" /> {hi}
+          </span>
         </div>
         {/* buttons sit left so the floating notes card (bottom right) never covers them */}
         <div className="mt-3 flex items-center justify-center gap-1.5 sm:justify-start sm:pl-1">
@@ -152,6 +212,27 @@ function ProductPreview() {
           ))}
           <span className="ml-1 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-semibold">Leave</span>
         </div>
+      </div>
+
+      {/* a poll running in the same call */}
+      <div className="bob absolute -top-20 -left-6 z-10 hidden w-52 rounded-2xl border border-border bg-card/95 p-3 text-card-foreground shadow-2xl backdrop-blur [animation-delay:-3s] md:block lg:-left-10">
+        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+          <Vote className="size-3.5 text-brand-ink" /> Poll · 9 votes
+        </p>
+        {(
+          [
+            ["Thursday", 78],
+            ["Friday", 22],
+          ] as const
+        ).map(([o, w]) => (
+          <div key={o} className="relative mb-1 overflow-hidden rounded-lg border border-border px-2 py-1 text-xs">
+            <span className={cn("absolute inset-y-0 left-0", w > 50 ? "bg-brand/40" : "bg-muted")} style={{ width: `${w}%` }} />
+            <span className="relative flex justify-between">
+              <span className="font-medium">{o}</span>
+              <span className="text-muted-foreground">{w}%</span>
+            </span>
+          </div>
+        ))}
       </div>
 
       {/* the notes that come out of it */}
@@ -174,19 +255,10 @@ function ProductPreview() {
 
 // ---------- sections ----------
 
-const FEATURES = [
-  { Icon: Video, title: "One-click calls", text: "Start a meeting and share the link. Guests join from the browser, no app or account." },
-  { Icon: Captions, title: "Live captions", text: "Read along as people talk, in English, Hindi, Gujarati, Tamil, Spanish and more." },
-  { Icon: NotebookPen, title: "AI meeting notes", text: "Summary, decisions and to-dos with owners, written for you and emailed after the call." },
-  { Icon: Film, title: "Recordings", text: "Record the call, then watch it right on the notes page or download it." },
-  { Icon: DoorOpen, title: "Host controls", text: "Ask-to-join waiting room, lock the meeting, mute or remove people." },
-  { Icon: CalendarPlus, title: "Schedule & invite", text: "Pick a time and guests get a calendar invite with the link." },
-];
-
 const STEPS = [
   { title: "Start or schedule", text: "Open a meeting in one click, or schedule it and send invites." },
-  { title: "Talk, with captions", text: "Everyone sees live captions. Record if you need to." },
-  { title: "Get the notes", text: "Notes, to-dos and the recording are ready when the call ends." },
+  { title: "Talk, with captions", text: "Live captions in each person's language. Poll the room, sketch on the board, record if you need to." },
+  { title: "Get the notes", text: "Notes, to-dos, poll results, the board and the recording are ready when the call ends." },
 ];
 
 const FAQ = [
@@ -207,6 +279,11 @@ const FAQ = [
     q: "Which languages do captions support?",
     a: "English (US, UK, India), Hindi, Gujarati, Marathi, Tamil, Telugu, Spanish, French and German. Each person picks their own.",
   },
+  {
+    q: "How does caption translation work?",
+    a: "During the call each person picks “Show in …”. Finished sentences from everyone are translated into that language in about two seconds, Hinglish included. The saved transcript keeps the original words.",
+  },
+  { q: "Can we run polls and draw together?", a: "Yes. The host starts a poll and everyone votes live. Anyone can open the shared whiteboard. Both are saved with the meeting notes." },
   { q: "Can I blur my background?", a: "Yes. Pick a slight or strong blur before joining or during the call. It runs on your own device." },
 ];
 
@@ -344,18 +421,18 @@ export function HomePage() {
           <div className="relative mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
             <div className="text-center lg:text-left">
               <p className="reveal mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-xs font-medium text-muted-foreground backdrop-blur">
-                <span className="size-1.5 rounded-full bg-brand" /> Free · No downloads · Works on any device
+                <span className="relative flex size-1.5">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand opacity-75 motion-reduce:animate-none" />
+                  <span className="relative size-1.5 rounded-full bg-brand" />
+                </span>
+                New: translated captions, polls and whiteboard
               </p>
               <h1 className="reveal text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl lg:text-[4.25rem]" style={delay(60)}>
-                Meetings that{" "}
-                <span className="relative whitespace-nowrap">
-                  <span className="marker-draw absolute inset-x-[-0.08em] bottom-[0.06em] h-[0.38em] rounded-md bg-brand/55" aria-hidden />
-                  <span className="relative">take notes</span>
-                </span>{" "}
-                for you.
+                Meetings that <RotatingWords />
               </h1>
               <p className="reveal mx-auto mt-5 max-w-xl text-base text-muted-foreground sm:text-lg lg:mx-0" style={delay(120)}>
-                Start a call in one click. Live captions while you talk, clear notes with decisions and to-dos the moment you're done.
+                Start a call in one click. Live captions in each person's language, polls and a shared whiteboard while you talk, and clear notes with
+                decisions and to-dos the moment you're done.
               </p>
 
               <div className="reveal mt-8 space-y-2" style={delay(180)}>
@@ -435,34 +512,24 @@ export function HomePage() {
           </div>
         </section>
 
+        <LanguageMarquee />
+        <Stats />
+
         {/* features */}
         <Section
           id="features"
           eyebrow="Features"
           title="Everything a meeting needs, nothing it doesn't"
-          intro="Simple enough for a quick call, complete enough for your team's weekly meetings."
+          intro="Simple enough for a quick call, complete enough for your team's weekly meetings. Everything below works in MeetApp today."
         >
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map(({ Icon, title, text }, i) => (
-              <li
-                key={title}
-                className="reveal group rounded-3xl border border-border bg-card p-6 transition duration-300 hover:-translate-y-1 hover:border-brand/60 hover:shadow-xl hover:shadow-brand/5"
-                style={delay((i % 3) * 80)}
-              >
-                <span className="mb-5 flex size-11 items-center justify-center rounded-2xl bg-brand/15 text-brand-ink transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6">
-                  <Icon className="size-5" aria-hidden />
-                </span>
-                <h3 className="text-lg font-semibold">{title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{text}</p>
-              </li>
-            ))}
-          </ul>
+          <FeatureBento />
         </Section>
 
         {/* how it works */}
         <Section id="how" eyebrow="How it works" title="Three steps, no setup" className="bg-muted/40">
-          <ol className="relative grid gap-10 md:grid-cols-3 md:gap-6">
-            <span className="absolute top-6 right-[16%] left-[16%] hidden h-px bg-gradient-to-r from-transparent via-border to-transparent md:block" aria-hidden />
+          <ol className="reveal relative grid gap-10 md:grid-cols-3 md:gap-6">
+            <span className="absolute top-6 right-[16%] left-[16%] hidden h-px bg-border md:block" aria-hidden />
+            <span className="fill-line absolute top-6 right-[16%] left-[16%] hidden h-0.5 -translate-y-px rounded-full bg-brand md:block" aria-hidden />
             {STEPS.map((s, i) => (
               <li key={s.title} className="reveal relative text-center" style={delay(i * 120)}>
                 <span className="relative mx-auto mb-5 flex size-12 items-center justify-center rounded-2xl bg-foreground text-lg font-semibold text-background shadow-lg">
@@ -549,7 +616,7 @@ export function HomePage() {
 
         {/* final call to action */}
         <section className="px-4 py-16 sm:px-6 sm:py-24 lg:px-10">
-          <div className="reveal relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-ink-800 via-ink-900 to-ink-950 px-6 py-14 text-center text-white shadow-2xl ring-1 ring-brand/10 sm:px-12 sm:py-20">
+          <div className="reveal glow-border relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-br from-ink-800 via-ink-900 to-ink-950 px-6 py-14 text-center text-white shadow-2xl ring-1 ring-brand/10 sm:px-12 sm:py-20">
             <div className="drift pointer-events-none absolute -top-24 left-1/3 size-[30rem] rounded-full bg-brand/25 blur-3xl" aria-hidden />
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand/60 to-transparent" aria-hidden />
             <div
@@ -577,13 +644,34 @@ export function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-border px-4 pt-14 pb-8 sm:px-6 lg:px-10">
+      <footer className="relative overflow-hidden border-t border-border px-4 pt-16 sm:px-6 lg:px-10">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand/50 to-transparent" aria-hidden />
         <div className="mx-auto max-w-6xl">
-          <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
-            <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
+            <div className="col-span-2 space-y-4 sm:col-span-3 lg:col-span-1">
               <Logo />
-              <p className="max-w-xs text-sm text-muted-foreground">Video meetings with live captions, AI notes and recordings. Free, in your browser, on any device.</p>
+              <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+                Video meetings with live captions in your language, polls, a shared whiteboard and AI notes. Free, in your browser, on any device.
+              </p>
+              <button
+                type="button"
+                onClick={start}
+                disabled={!!busy}
+                className="group inline-flex h-10 items-center gap-2 rounded-xl bg-foreground px-4 text-sm font-semibold text-background transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-60"
+              >
+                {busy === "start" ? <Loader2 className="size-4 animate-spin" /> : <Video className="size-4" />} Start a meeting
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </button>
             </div>
+            <FooterColumn
+              title="Features"
+              links={[
+                { href: "#features", label: "Captions & translation" },
+                { href: "#features", label: "Polls & whiteboard" },
+                { href: "#features", label: "AI notes & action items" },
+                { href: "#features", label: "Ask AI & search" },
+              ]}
+            />
             <FooterColumn
               title="Product"
               links={[
@@ -610,13 +698,25 @@ export function HomePage() {
               }
             />
           </div>
-          <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-border pt-6 text-sm text-muted-foreground sm:flex-row">
-            <p>© {new Date().getFullYear()} MeetApp. All rights reserved.</p>
-            <a href="#top" onClick={(e) => (e.preventDefault(), scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" }))} className="hover:text-foreground">
-              Back to top ↑
-            </a>
+          <div className="mt-14 flex flex-col items-center justify-between gap-4 border-t border-border pt-6 text-sm text-muted-foreground sm:flex-row">
+            <p>© {YEAR} MeetApp. All rights reserved.</p>
+            <button
+              type="button"
+              onClick={() => scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" })}
+              className="group inline-flex items-center gap-2 rounded-full border border-border px-3 py-1.5 transition hover:border-brand hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+            >
+              Back to top
+              <ArrowRight className="size-3.5 -rotate-90 transition-transform group-hover:-translate-y-0.5" aria-hidden />
+            </button>
           </div>
         </div>
+        {/* big faded wordmark, cut off by the page edge */}
+        <p
+          className="pointer-events-none mx-auto mt-6 max-w-6xl bg-gradient-to-b from-foreground/[0.09] to-transparent bg-clip-text text-center text-[22vw] leading-[0.8] font-semibold tracking-tighter text-transparent select-none lg:text-[15rem]"
+          aria-hidden
+        >
+          MeetApp
+        </p>
       </footer>
     </div>
   );
