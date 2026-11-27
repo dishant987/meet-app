@@ -59,6 +59,18 @@ export const actionParams = roomCodeParams.extend({
 });
 export const actionBody = z.object({ task: z.string().max(1000), done: z.boolean() });
 
+export const pollParams = roomCodeParams.extend({ pollId: z.string().min(1).max(40) });
+export const createPollBody = z.object({
+  hostKey: z.string().max(100).optional(),
+  question: z.string().trim().min(1, "Write a question").max(300),
+  options: z
+    .array(z.string().trim().min(1, "Options can't be empty").max(100))
+    .min(2, "Add at least 2 options")
+    .max(6, "Up to 6 options")
+    .refine((o) => new Set(o.map((x) => x.toLowerCase())).size === o.length, "Options must be different"),
+});
+export const voteBody = z.object({ participantId: z.string().min(1).max(40), option: z.number().int().min(0).max(5) });
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

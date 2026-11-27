@@ -4,6 +4,7 @@ import * as askService from "../services/ask.service.js";
 import * as searchService from "../services/search.service.js";
 import * as translateService from "../services/translate.service.js";
 import * as actionsService from "../services/actions.service.js";
+import * as pollService from "../services/poll.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -186,6 +187,23 @@ export async function actions(req: Request, res: Response) {
 export async function setActionDone(req: Request<{ roomCode: string; index: string }>, res: Response) {
   const index = Number(req.params.index);
   res.json({ success: true, data: await actionsService.setActionDone(req.params.roomCode, access(req), index, req.body.task, req.body.done) });
+}
+
+export async function polls(req: Request<{ roomCode: string }>, res: Response) {
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data: await pollService.listPolls(req.params.roomCode, access(req)) });
+}
+
+export async function createPoll(req: Request<{ roomCode: string }>, res: Response) {
+  res.status(201).json({ success: true, data: await pollService.createPoll(req.params.roomCode, access(req), req.body.question, req.body.options) });
+}
+
+export async function vote(req: Request<{ roomCode: string; pollId: string }>, res: Response) {
+  res.json({ success: true, data: await pollService.vote(req.params.roomCode, req.params.pollId, req.body.participantId, req.body.option) });
+}
+
+export async function closePoll(req: Request<{ roomCode: string; pollId: string }>, res: Response) {
+  res.json({ success: true, data: await pollService.closePoll(req.params.roomCode, access(req), req.params.pollId) });
 }
 
 export async function search(req: Request, res: Response) {

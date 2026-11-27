@@ -8,6 +8,8 @@ import { Avatar } from "./Avatar";
 import { assetUrl } from "@/lib/api";
 import { displayName } from "./ParticipantTile";
 import type { Panel } from "./ControlBar";
+import { PollsPanel } from "./Polls";
+import type { PollsState } from "./usePolls";
 import type { HostControls } from "./useHostControls";
 import { chatMessageForm, check } from "@/lib/validation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -348,14 +350,16 @@ type Props = {
   chat: { messages: ReceivedChatMessage[]; send: (text: string) => Promise<unknown>; isSending: boolean };
   /** Present only for the host. */
   host?: HostControls | null;
+  polls: PollsState;
 };
 
 /** One floating card with People / Chat tabs. Desktop: right side. Phone: covers the video area. */
-export function SidePanel({ panel, setPanel, unreadChat, participants, chat, host }: Props) {
+export function SidePanel({ panel, setPanel, unreadChat, participants, chat, host, polls }: Props) {
   const waiting = host?.state?.waiting.length ?? 0;
   const tabs = [
     { id: "people" as const, label: waiting ? `People · ${waiting} waiting` : `People · ${participants.length}` },
     { id: "chat" as const, label: unreadChat ? `Chat · ${unreadChat} new` : "Chat" },
+    { id: "polls" as const, label: polls.unanswered ? `Polls · ${polls.unanswered}` : "Polls" },
   ];
   return (
     <aside
@@ -389,7 +393,7 @@ export function SidePanel({ panel, setPanel, unreadChat, participants, chat, hos
           <X className="size-5" />
         </button>
       </div>
-      {panel === "people" ? <People participants={participants} host={host} /> : <Chat {...chat} />}
+      {panel === "people" ? <People participants={participants} host={host} /> : panel === "polls" ? <PollsPanel polls={polls} /> : <Chat {...chat} />}
     </aside>
   );
 }

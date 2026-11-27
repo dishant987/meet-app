@@ -21,6 +21,7 @@ import { ControlBar, type Panel } from "./ControlBar";
 import { SidePanel } from "./SidePanel";
 import { FloatingReactions, useReactions } from "./Reactions";
 import { useCaptions } from "./useCaptions";
+import { usePolls } from "./usePolls";
 import { CaptionsOverlay, LanguagePicker, ShowInPicker } from "./CaptionsOverlay";
 import { stopRecording } from "@/lib/recorder";
 import { useHostControls, type HostControls } from "./useHostControls";
@@ -141,6 +142,7 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
     setPanelState(p);
   };
   const unread = panel === "chat" ? 0 : chatMessages.slice(readCount).filter((m) => !m.from?.isLocal).length;
+  const polls = usePolls(roomCode, participantId, isHost, () => setPanelState("polls"));
 
   useRoomNotifications(panel === "chat", chatMessages);
 
@@ -215,6 +217,7 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
               participants={participants}
               chat={{ messages: chatMessages, send, isSending }}
               host={host}
+              polls={polls}
             />
           )}
         </div>
@@ -228,6 +231,7 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
           unreadChat={unread}
           participantCount={participants.length}
           waitingCount={host?.state?.waiting.length ?? 0}
+          pollsBadge={panel === "polls" ? 0 : polls.unanswered}
           onReact={react}
           captionsOn={captions.enabled}
           onToggleCaptions={captions.toggle}

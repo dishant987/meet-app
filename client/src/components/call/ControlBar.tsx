@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Track, type Room } from "livekit-client";
 import { useLocalParticipant, useParticipantAttributes, useRoomContext, useTrackToggle } from "@livekit/components-react";
-import { Captions, Disc, Hand, Loader2, LogOut, Square, MessageCircle, Mic, MicOff, ScreenShare, SmilePlus, Users, Video, VideoOff } from "lucide-react";
+import { BarChart3, Captions, Disc, Hand, Loader2, LogOut, Square, MessageCircle, Mic, MicOff, ScreenShare, SmilePlus, Users, Video, VideoOff } from "lucide-react";
 import { cn } from "cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -14,7 +14,7 @@ import { REACTION_EMOJIS } from "./Reactions";
 import { DockButton } from "./DockButton";
 import { BackgroundPicker } from "./BackgroundPicker";
 
-export type Panel = "people" | "chat" | null;
+export type Panel = "people" | "chat" | "polls" | null;
 
 // Module-level so it's stable between renders. NotAllowedError = the user cancelled the screen picker.
 const screenShareError = (e: Error) => {
@@ -51,9 +51,11 @@ type Props = {
   isHost: boolean;
   /** Host only: people asking to join. */
   waitingCount?: number;
+  /** Open polls I haven't answered. */
+  pollsBadge?: number;
 };
 
-export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, participantCount, onReact, captionsOn, onToggleCaptions, isHost, waitingCount = 0 }: Props) {
+export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, participantCount, onReact, captionsOn, onToggleCaptions, isHost, waitingCount = 0, pollsBadge = 0 }: Props) {
   const room = useRoomContext();
   const hostKey = getHostKey(roomCode);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -275,6 +277,21 @@ export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, parti
           }
         >
           <MessageCircle />
+        </DockButton>
+        {/* phones reach Polls through the panel's tabs (and the "New poll" toast) */}
+        <DockButton
+          label={pollsBadge ? `Polls (${pollsBadge} to answer)` : "Polls"}
+          tone={panel === "polls" ? "on" : "ghost"}
+          aria-pressed={panel === "polls"}
+          className="hidden sm:flex"
+          onClick={() => togglePanel("polls")}
+          badge={
+            pollsBadge > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-5 rounded-lg bg-brand px-1 text-[11px] leading-5 font-semibold text-ink-950">{pollsBadge}</span>
+            )
+          }
+        >
+          <BarChart3 />
         </DockButton>
       </div>
     </div>

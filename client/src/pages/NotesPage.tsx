@@ -22,6 +22,7 @@ import {
   Mail,
   RefreshCw,
   AlignLeft,
+  BarChart3,
   PenLine,
   Users,
 } from "lucide-react";
@@ -30,7 +31,7 @@ import { AskAI } from "@/components/notes/AskAI";
 import { Logo } from "@/components/Logo";
 import { UserMenu } from "@/components/UserMenu";
 import { Avatar } from "@/components/call/Avatar";
-import { ApiError, errorMessage, meetingsApi, type NotesContent, type NotesResponse, type TranscriptRow, type ChatRow } from "@/lib/api";
+import { ApiError, errorMessage, meetingsApi, type Poll, type NotesContent, type NotesResponse, type TranscriptRow, type ChatRow } from "@/lib/api";
 import { accessHeaders, getHostKey } from "@/lib/meetingAccess";
 import { downloadTranscriptText, downloadTranscriptWord, downloadWord, toMarkdown, type NotesDoc, type TranscriptMeta } from "@/lib/notesExport";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -72,6 +73,52 @@ function Section({ icon, title, count, children }: { icon: React.ReactNode; titl
       </h2>
       {children}
     </section>
+  );
+}
+
+/** Final poll results (read-only). Loads quietly; nothing shows when there were no polls. */
+function PollResults({ roomCode, headers }: { roomCode: string; headers: Record<string, string> }) {
+  const [polls, setPolls] = useState<Poll[]>([]);
+  useEffect(() => {
+    meetingsApi.polls(roomCode, headers).then(setPolls).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- headers come from localStorage; load once
+  }, [roomCode]);
+  if (polls.length === 0) return null;
+  return (
+    <div className="mt-4">
+      <Section icon={<BarChart3 className="size-4" />} title="Polls" count={polls.length}>
+        <ul className="space-y-5">
+          {polls.map((p) => {
+            const top = Math.max(...p.counts);
+            return (
+              <li key={p.id}>
+                <p className="mb-2 font-medium">{p.question}</p>
+                <ul className="space-y-1.5">
+                  {p.options.map((o, i) => {
+                    const n = p.counts[i] ?? 0;
+                    const pct = p.total ? Math.round((n / p.total) * 100) : 0;
+                    return (
+                      <li key={i} className="relative overflow-hidden rounded-xl border border-border px-3 py-2 text-sm">
+                        <span className={cn("absolute inset-y-0 left-0", n === top && n > 0 ? "bg-brand/30" : "bg-muted")} style={{ width: `${pct}%` }} aria-hidden />
+                        <span className="relative flex justify-between gap-3">
+                          <span className={cn(n === top && n > 0 && "font-semibold")}>{o}</span>
+                          <span className="shrink-0 text-muted-foreground tabular-nums">
+                            {n} · {pct}%
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {p.total} {p.total === 1 ? "vote" : "votes"}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
+    </div>
   );
 }
 
@@ -583,6 +630,7 @@ export function NotesPage() {
                     (the CC button) while you talk.
                   </p>
                 </StateCard>
+                <PollResults roomCode={roomCode} headers={headers} />
                 {data.chatCount > 0 && (
                   <section aria-label="Chat" className="mt-8">
                     <h2 className="mb-3 text-lg font-semibold">Chat · {data.chatCount}</h2>
@@ -608,6 +656,7 @@ export function NotesPage() {
             ) : tab === "notes" ? (
               <>
                 <NotesView n={notes} onToggle={toggleAction} />
+                <PollResults roomCode={roomCode} headers={headers} />
                 <p className="mt-6 text-center text-xs text-muted-foreground">
                   Written by AI ({notes.provider ?? "unknown"}) from {data.lineCount} caption lines. AI can make mistakes — check
                   important details against the transcript.

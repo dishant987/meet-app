@@ -6,6 +6,7 @@ import { askAI } from "./ai.service.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import { notesEmail, sendEmails } from "./email.service.js";
+import { pollLines } from "./poll.service.js";
 
 // What we ask the AI for, and what we store. Lenient: missing lists become [].
 const str = z.string().trim();
@@ -65,9 +66,10 @@ export function parseNotes(text: string): NotesContent {
 const hhmm = (d: Date) => d.toISOString().slice(11, 16);
 
 async function generate(meetingId: string) {
-  const [meeting, lines] = await Promise.all([
+  const [meeting, lines, polls] = await Promise.all([
     prisma.meeting.findUniqueOrThrow({ where: { id: meetingId }, select: { title: true, startedAt: true, createdAt: true } }),
     prisma.transcript.findMany({ where: { meetingId }, orderBy: { spokenAt: "asc" }, select: { speakerName: true, text: true, spokenAt: true } }),
+    pollLines(meetingId),
   ]);
   if (lines.length === 0) {
     await prisma.notes.update({ where: { meetingId }, data: { status: "EMPTY", error: null } });
@@ -76,7 +78,7 @@ async function generate(meetingId: string) {
 
   const speakers = [...new Set(lines.map((l) => l.speakerName))];
   const transcript = lines.map((l) => `[${hhmm(l.spokenAt)}] ${l.speakerName}: ${l.text}`).join("\n");
-  const user = `Meeting: ${meeting.title}\nDate: ${(meeting.startedAt ?? meeting.createdAt).toDateString()}\nSpeakers: ${speakers.join(", ")}\n\nTranscript (UTC times):\n${transcript}`;
+  const user = `Meeting: ${meeting.title}\nDate: ${(meeting.startedAt ?? meeting.createdAt).toDateString()}\nSpeakers: ${speakers.join(", ")}${polls.length ? `\n\nPolls taken in the meeting:\n${polls.join("\n")}` : ""}\n\nTranscript (UTC times):\n${transcript}`;
 
   const { provider, result } = await askAI(
     [

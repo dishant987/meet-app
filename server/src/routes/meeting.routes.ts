@@ -22,6 +22,9 @@ import {
   translateBody,
   actionParams,
   actionBody,
+  pollParams,
+  createPollBody,
+  voteBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -71,6 +74,10 @@ meetingRoutes.patch(
 // ~1 finished line every few seconds per speaker; 120/min per viewer covers a busy call
 meetingRoutes.post("/:roomCode/translate", limit(120), validate({ params: roomCodeParams, body: translateBody }), meeting.translate);
 meetingRoutes.patch("/:roomCode/actions/:index", limit(60), validate({ params: actionParams, body: actionBody }), meeting.setActionDone);
+meetingRoutes.get("/:roomCode/polls", limit(120), validate({ params: roomCodeParams }), meeting.polls);
+meetingRoutes.post("/:roomCode/polls", limit(20), validate({ params: roomCodeParams, body: createPollBody }), meeting.createPoll);
+meetingRoutes.post("/:roomCode/polls/:pollId/vote", limit(60), validate({ params: pollParams, body: voteBody }), meeting.vote);
+meetingRoutes.post("/:roomCode/polls/:pollId/close", limit(20), validate({ params: pollParams, body: hostBody }), meeting.closePoll);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

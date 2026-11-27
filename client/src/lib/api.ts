@@ -64,6 +64,17 @@ export type Meeting = {
   endedAt?: string | null;
 };
 export type ActionItem = { task: string; owner: string | null; dueDate: string | null; done?: boolean };
+/** A poll in a meeting, with live counts. `myVote` = the option I picked (null = not voted). */
+export type Poll = {
+  id: string;
+  question: string;
+  options: string[];
+  counts: number[];
+  total: number;
+  myVote: number | null;
+  createdAt: string;
+  closedAt: string | null;
+};
 /** One to-do on the Action items page (from any meeting I can see). */
 export type TrackedAction = Required<ActionItem> & { roomCode: string; meetingTitle: string; meetingAt: string; index: number };
 export type NotesContent = {
@@ -225,6 +236,14 @@ export const meetingsApi = {
     api.get<{ data: ChatRow[] }>(`/meetings/${roomCode}/chat`, { headers }).then((r) => r.data.data),
   /** Keeps a sent chat message with the meeting (best effort: the call itself already delivered it). */
   saveChat: (roomCode: string, participantId: string, text: string) => api.post(`/meetings/${roomCode}/chat`, { participantId, text }),
+  polls: (roomCode: string, headers: Record<string, string>) =>
+    api.get<{ data: Poll[] }>(`/meetings/${roomCode}/polls`, { headers }).then((r) => r.data.data),
+  createPoll: (roomCode: string, hostKey: string | undefined, question: string, options: string[]) =>
+    api.post(`/meetings/${roomCode}/polls`, { hostKey, question, options }, { headers: hostHeaders(hostKey) }),
+  vote: (roomCode: string, pollId: string, participantId: string, option: number) =>
+    api.post(`/meetings/${roomCode}/polls/${pollId}/vote`, { participantId, option }),
+  closePoll: (roomCode: string, pollId: string, hostKey: string | undefined) =>
+    api.post(`/meetings/${roomCode}/polls/${pollId}/close`, { hostKey }, { headers: hostHeaders(hostKey) }),
   /** Every action item from my meetings' notes (signed in). */
   actions: () => api.get<{ data: TrackedAction[] }>("/meetings/actions").then((r) => r.data.data),
   /** Tick / untick one action item; `task` makes sure it's still the same item. */

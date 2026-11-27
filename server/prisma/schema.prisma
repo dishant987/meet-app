@@ -51,6 +51,7 @@ model Meeting {
   transcript   Transcript[]
   notes        Notes?
   recordings   Recording[]
+  polls        Poll[]
 
   @@index([seriesId])
   @@index([teamId])
@@ -67,6 +68,7 @@ model Participant {
   joinedAt  DateTime @default(now())
   lines     Transcript[]
   messages  ChatMessage[]
+  pollVotes PollVote[]
   status    ParticipantStatus @default(ADMITTED)
   isHost    Boolean  @default(false)
   // Secret the waiting person's browser uses to ask "am I in yet?"; seenAt = last time it asked
@@ -281,4 +283,29 @@ model TeamInvite {
 
   @@unique([teamId, email])
   @@index([email])
+}
+
+// In-call poll: the host asks, everyone in the call votes once (can change it) until the host closes it.
+model Poll {
+  id        String     @id @default(cuid())
+  meetingId String
+  meeting   Meeting    @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  question  String
+  options   Json       // string[], 2-6 choices
+  createdAt DateTime   @default(now())
+  closedAt  DateTime?
+  votes     PollVote[]
+
+  @@index([meetingId])
+}
+
+model PollVote {
+  pollId        String
+  poll          Poll        @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  option        Int         // index into Poll.options
+  votedAt       DateTime    @updatedAt
+
+  @@id([pollId, participantId])
 }

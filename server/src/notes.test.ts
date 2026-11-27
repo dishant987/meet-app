@@ -6,12 +6,14 @@ import type { AddressInfo } from "node:net";
 // --- intercept outgoing calls to AI providers and LiveKit; let localhost through ---
 const realFetch = globalThis.fetch;
 const aiCalls: string[] = [];
+const aiBodies: string[] = [];
 let aiReply: (host: string) => Response = () => new Response("{}", { status: 500 });
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   if (url.hostname === "localhost") return realFetch(input, init);
   if (url.hostname.endsWith("livekit.cloud")) return new Response(JSON.stringify({ participants: [] }), { status: 200 });
   aiCalls.push(url.hostname);
+  aiBodies.push(String(init?.body ?? ""));
   return aiReply(url.hostname);
 }) as typeof fetch;
 
@@ -185,4 +187,39 @@ test("translated captions: only people in the call, known languages, one AI call
   aiReply = () => new Response("", { status: 400 }); // every provider refuses
   const failed = await call("POST", `/meetings/${roomCode}/translate`, { participantId, text: line + " again", to: "hi" });
   assert.equal(failed.status, 503);
+});
+
+test("polls: host asks, members vote once (can change), host closes, results reach the AI notes", async () => {
+  const { roomCode, hostKey, participantId } = await meetingWithSpeech(["Let's pick a day"]);
+  const other = (await json(await call("POST", `/meetings/${roomCode}/token`, { name: "Ravi" }))).data.participantId;
+  const asMember = (id: string) => ({ "x-participant-id": id });
+
+  const notHost = await call("POST", `/meetings/${roomCode}/polls`, { hostKey: "wrong", question: "Day?", options: ["Mon", "Tue"] });
+  assert.equal(notHost.status, 403);
+  assert.equal((await call("POST", `/meetings/${roomCode}/polls`, { hostKey, question: "Day?", options: ["Mon"] })).status, 400);
+  assert.equal((await call("POST", `/meetings/${roomCode}/polls`, { hostKey, question: "Day?", options: ["Mon", "mon"] })).status, 400);
+  const created = await json(await call("POST", `/meetings/${roomCode}/polls`, { hostKey, question: "Which day?", options: ["Monday", "Tuesday"] }));
+  const pollId = created.data.id;
+
+  const vote = (id: string, option: number) => call("POST", `/meetings/${roomCode}/polls/${pollId}/vote`, { participantId: id, option });
+  assert.equal((await vote(participantId, 0)).status, 200);
+  assert.equal((await vote(other, 0)).status, 200);
+  assert.equal((await vote(other, 1)).status, 200, "changing a vote");
+  assert.equal((await vote(other, 2)).status, 400, "no such option");
+  assert.equal((await vote("stranger", 0)).status, 403);
+
+  const list = await json(await call("GET", `/meetings/${roomCode}/polls`, undefined, asMember(other)));
+  assert.deepEqual(list.data.map((p: any) => [p.question, p.counts, p.total, p.myVote, p.closedAt]), [["Which day?", [1, 1], 2, 1, null]]);
+  assert.equal((await call("GET", `/meetings/${roomCode}/polls`)).status, 403, "outsiders can't read polls");
+
+  assert.equal((await call("POST", `/meetings/${roomCode}/polls/${pollId}/close`, { hostKey: participantId })).status, 403);
+  assert.equal((await call("POST", `/meetings/${roomCode}/polls/${pollId}/close`, { hostKey })).status, 200);
+  assert.equal((await vote(participantId, 1)).status, 409, "closed");
+
+  aiReply = () => chatAnswer(JSON.stringify(NOTES));
+  aiBodies.length = 0;
+  await call("POST", `/meetings/${roomCode}/end`, { hostKey });
+  await waitForNotes(roomCode, { "x-host-key": hostKey });
+  assert.ok(aiBodies.some((b) => b.includes("Poll: Which day? -> Monday 1, Tuesday 1 (2 votes)")), "poll results in the AI prompt");
+  assert.equal((await call("POST", `/meetings/${roomCode}/polls`, { hostKey, question: "Late?", options: ["a", "b"] })).status, 409, "meeting ended");
 });
