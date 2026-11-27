@@ -2,26 +2,36 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChannel, useLocalParticipant, useParticipants, useRoomContext } from "@livekit/components-react";
 import { setMyAttribute } from "@/lib/attributes";
 import { toast } from "sonner";
-import { saveTranscript, type TranscriptLine } from "@/lib/api";
+import { meetingsApi, saveTranscript, type TranscriptLine } from "@/lib/api";
 import { getSpeechRecognition, speechErrorMessage, type SpeechRecognitionLike } from "@/lib/speech";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const LANG_KEY = "meetapp-caption-lang";
+const SHOW_IN_KEY = "meetapp-caption-show-in";
 const SHOW_FOR_MS = 6000; // a speaker's caption fades out after this much silence
 const MAX_QUEUE = 500; // unsaved lines kept in memory while the server is unreachable
 
 /** `previous` = last finished sentence (shown dimmed), `current` = words being spoken now. */
 export type CaptionEntry = { identity: string; name: string; previous: string; current: string; at: number };
-type CaptionMsg = { id: number; text: string; final: boolean };
+/** `lang` = the speaker's language (BCP-47, e.g. "hi-IN"); older clients don't send it. */
+type CaptionMsg = { id: number; text: string; final: boolean; lang?: string };
 
-function readLang() {
+function readStored(key: string, fallback: string) {
   try {
-    return localStorage.getItem(LANG_KEY) || navigator.language || "en-US";
+    return localStorage.getItem(key) ?? fallback;
   } catch {
-    return "en-US";
+    return fallback;
   }
 }
+const readLang = () => readStored(LANG_KEY, "") || navigator.language || "en-US";
+const store = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* optional */
+  }
+};
 
 /** Batches finished lines and saves them; failed batches stay queued and are retried. */
 function useTranscriptSaver(roomCode: string, participantId: string) {
@@ -75,6 +85,7 @@ export function useCaptions(roomCode: string, participantId: string) {
   const participants = useParticipants();
   const [enabled, setEnabled] = useState(false);
   const [lang, setLangState] = useState(readLang);
+  const [showIn, setShowInState] = useState(() => readStored(SHOW_IN_KEY, "")); // "" = as spoken
   const [entries, setEntries] = useState<Record<string, CaptionEntry>>({});
   const supported = getSpeechRecognition() !== null;
   // participantId comes from our server at join time; localParticipant.identity is empty until connected.
@@ -84,23 +95,44 @@ export function useCaptions(roomCode: string, participantId: string) {
   const shouldTranscribe = supported && anyoneWatching && isMicrophoneEnabled;
 
   // ---- show a caption (mine or someone else's) ----
-  const upsert = useCallback((identity: string, name: string, text: string, final: boolean) => {
-    setEntries((all) => {
-      const prev = all[identity];
-      const entry = final
-        ? { identity, name, previous: text, current: "", at: Date.now() }
-        : { identity, name, previous: prev?.previous ?? "", current: text, at: Date.now() };
-      return { ...all, [identity]: entry };
-    });
-  }, []);
+  const showInRef = useRef(showIn);
+  useEffect(() => {
+    showInRef.current = showIn;
+  }, [showIn]);
+  const upsert = useCallback(
+    (identity: string, name: string, text: string, final: boolean, spokenLang?: string) => {
+      setEntries((all) => {
+        const prev = all[identity];
+        const entry = final
+          ? { identity, name, previous: text, current: "", at: Date.now() }
+          : { identity, name, previous: prev?.previous ?? "", current: text, at: Date.now() };
+        return { ...all, [identity]: entry };
+      });
+      // Finished sentences only: words still being spoken change too fast to translate.
+      const to = showInRef.current;
+      if (!final || !to || spokenLang?.split("-")[0] === to) return;
+      meetingsApi
+        .translate(roomCode, participantId, text, to)
+        .then((translated) =>
+          setEntries((all) => {
+            const e = all[identity];
+            // only if that sentence is still the one on screen
+            return e?.previous === text ? { ...all, [identity]: { ...e, previous: translated } } : all;
+          }),
+        )
+        .catch(() => toast.error("Couldn't translate captions right now. Showing them as spoken.", { id: "captions-translate" }));
+    },
+    [roomCode, participantId],
+  );
 
   // ---- receive others' captions ----
   const onMessage = useCallback(
     (msg: { payload: Uint8Array; from?: { identity: string; name?: string } }) => {
       if (!msg.from) return;
       try {
-        const { text, final } = JSON.parse(decoder.decode(msg.payload)) as CaptionMsg;
-        if (typeof text === "string" && text) upsert(msg.from.identity, msg.from.name || "Someone", text.slice(-500), !!final);
+        const { text, final, lang: spokenLang } = JSON.parse(decoder.decode(msg.payload)) as CaptionMsg;
+        if (typeof text === "string" && text)
+          upsert(msg.from.identity, msg.from.name || "Someone", text.slice(-500), !!final, typeof spokenLang === "string" ? spokenLang : undefined);
       } catch {
         /* ignore malformed messages */
       }
@@ -128,7 +160,7 @@ export function useCaptions(roomCode: string, participantId: string) {
     const me = { identity: localParticipant.identity, name: localParticipant.name || "You" };
 
     const share = (text: string, final: boolean) => {
-      const payload = encoder.encode(JSON.stringify({ id: segment, text, final } satisfies CaptionMsg));
+      const payload = encoder.encode(JSON.stringify({ id: segment, text, final, lang } satisfies CaptionMsg));
       sendRef.current(payload, { reliable: final, topic: "caption" }).catch(() => {});
     };
 
@@ -144,7 +176,7 @@ export function useCaptions(roomCode: string, participantId: string) {
           const text = r[0].transcript.trim();
           if (!text) continue;
           if (r.isFinal) {
-            upsert(me.identity, me.name, text, true);
+            upsert(me.identity, me.name, text, true, lang);
             share(text, true);
             addLineRef.current({ text, spokenAt: new Date().toISOString() });
             segment++;
@@ -219,16 +251,16 @@ export function useCaptions(roomCode: string, participantId: string) {
 
   const setLang = useCallback((code: string) => {
     setLangState(code);
-    try {
-      localStorage.setItem(LANG_KEY, code);
-    } catch {
-      /* optional */
-    }
+    store(LANG_KEY, code);
+  }, []);
+  const setShowIn = useCallback((code: string) => {
+    setShowInState(code);
+    store(SHOW_IN_KEY, code);
   }, []);
 
   const visible = Object.values(entries)
     .sort((a, b) => a.at - b.at)
     .slice(-3);
 
-  return { enabled, toggle, lang, setLang, captions: visible, anyoneWatching, transcribing: shouldTranscribe };
+  return { enabled, toggle, lang, setLang, showIn, setShowIn, captions: visible, anyoneWatching, transcribing: shouldTranscribe };
 }

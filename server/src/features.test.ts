@@ -211,6 +211,17 @@ test("plans: people per call and recordings per month follow the host's plan", a
   assert.equal(b.billing, null);
   assert.equal(b.used.recordingsThisMonth, 6); // 5 + the one Pro just allowed
   assert.equal((await host("POST", "/billing/checkout", { interval: "month" })).body.error.code, "BILLING_NOT_CONFIGURED");
+  // portal steps and renew need a subscription; unknown steps are refused
+  assert.equal((await host("POST", "/billing/portal", { action: "cancel" })).body.error.code, "NO_SUBSCRIPTION");
+  assert.equal((await host("POST", "/billing/portal", { action: "delete-everything" })).status, 400);
+  assert.equal((await host("POST", "/billing/renew")).body.error.code, "NO_SUBSCRIPTION");
+  // in-app cancel / switch: free users have nothing to change, bad input is refused
+  assert.equal((await host("POST", "/billing/cancel", { reason: "too_expensive" })).body.error.code, "NO_SUBSCRIPTION");
+  assert.equal((await host("POST", "/billing/cancel", { reason: "i-hate-it" })).status, 400);
+  assert.equal((await host("GET", "/billing/change-preview?plan=BUSINESS&interval=month")).body.error.code, "NO_SUBSCRIPTION");
+  assert.equal((await host("GET", "/billing/change-preview?plan=FREE&interval=month")).status, 400);
+  assert.equal((await host("POST", "/billing/change", { plan: "PRO", interval: "week" })).status, 400);
+  assert.equal((await host("POST", "/billing/change", { plan: "PRO", interval: "year" })).body.error.code, "NO_SUBSCRIPTION");
 });
 
 test("calendar: my meetings in a date range, nobody else's, range checked", async () => {

@@ -223,6 +223,9 @@ export const meetingsApi = {
     api.get<{ data: ChatRow[] }>(`/meetings/${roomCode}/chat`, { headers }).then((r) => r.data.data),
   /** Keeps a sent chat message with the meeting (best effort: the call itself already delivered it). */
   saveChat: (roomCode: string, participantId: string, text: string) => api.post(`/meetings/${roomCode}/chat`, { participantId, text }),
+  /** One finished caption line in the viewer's language (`to` = "hi", "en", ...). */
+  translate: (roomCode: string, participantId: string, text: string, to: string) =>
+    api.post<{ data: { text: string } }>(`/meetings/${roomCode}/translate`, { participantId, text, to }).then((r) => r.data.data.text),
 };
 
 export { parseRoomCode } from "./validation";
@@ -316,6 +319,20 @@ export type Invoice = {
   pdfUrl: string | null;
 };
 export type PlanId = "FREE" | "PRO" | "BUSINESS";
+export type PortalAction = "manage" | "cancel" | "switch" | "card";
+export type CancelReason = "too_expensive" | "missing_features" | "unused" | "switched_service" | "too_complex" | "low_quality" | "customer_service" | "other";
+export type ChangePreview = {
+  plan: PaidPlan;
+  planName: string;
+  interval: "month" | "year";
+  currency: string;
+  dueToday: number;
+  credit: number;
+  nextAmount: number;
+  renewsAt: string;
+  prorationDate: number;
+  upgrade: boolean;
+};
 export type PaidPlan = Exclude<PlanId, "FREE">;
 export type Money = { amount: number; currency: string };
 export type PublicPlan = PlanLimits & { id: PlanId; prices: { month: Money; year: Money } | null };
@@ -340,7 +357,16 @@ export const billingApi = {
     api.post<{ data: { url: string } }>("/billing/checkout", { plan, interval }).then((r) => r.data.data.url),
   /** Public: every plan's limits and prices (landing page). */
   plans: () => api.get<{ data: PublicPlan[] }>("/billing/plans").then((r) => r.data.data),
-  portal: () => api.post<{ data: { url: string } }>("/billing/portal").then((r) => r.data.data.url),
+  /** Stripe's portal: "manage" = everything; cancel / switch / card = just that step, then straight back to Billing. */
+  portal: (action: PortalAction = "manage", plan?: PaidPlan, interval: "month" | "year" = "month") =>
+    api.post<{ data: { url: string } }>("/billing/portal", { action, plan, interval }).then((r) => r.data.data.url),
+  /** Undo a cancellation (stays in MeetApp). */
+  renew: () => api.post("/billing/renew"),
+  /** Switch plan inside MeetApp: the exact price today (Stripe's own proration), then the switch. */
+  changePreview: (plan: PaidPlan, interval: "month" | "year") =>
+    api.get<{ data: ChangePreview }>("/billing/change-preview", { params: { plan, interval } }).then((r) => r.data.data),
+  changePlan: (plan: PaidPlan, interval: "month" | "year", prorationDate: number) => api.post("/billing/change", { plan, interval, prorationDate }),
+  cancel: (reason?: CancelReason, comment?: string) => api.post("/billing/cancel", { reason, comment }),
 };
 export const calendarApi = {
   link: () => api.get<{ data: { url: string } }>("/me/calendar").then((r) => r.data.data.url),

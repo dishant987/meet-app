@@ -39,6 +39,19 @@ export const CAPTION_LANGUAGES = [
   { code: "de-DE", label: "Deutsch" },
 ];
 
+/** Languages a viewer can read captions in. Codes match the server's TRANSLATE_LANGUAGES. */
+export const TRANSLATE_LANGUAGES = [
+  { code: "en", label: "English" },
+  { code: "hi", label: "हिन्दी (Hindi)" },
+  { code: "gu", label: "ગુજરાતી (Gujarati)" },
+  { code: "mr", label: "मराठी (Marathi)" },
+  { code: "ta", label: "தமிழ் (Tamil)" },
+  { code: "te", label: "తెలుగు (Telugu)" },
+  { code: "es", label: "Español" },
+  { code: "fr", label: "Français" },
+  { code: "de", label: "Deutsch" },
+];
+
 /** Friendly text for Web Speech errors, or null when the error is harmless (we just restart). */
 export function speechErrorMessage(error: string): string | null {
   switch (error) {

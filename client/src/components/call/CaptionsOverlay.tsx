@@ -1,5 +1,5 @@
-import { Languages } from "lucide-react";
-import { CAPTION_LANGUAGES } from "@/lib/speech";
+import { Languages, Subtitles } from "lucide-react";
+import { CAPTION_LANGUAGES, TRANSLATE_LANGUAGES } from "@/lib/speech";
 import type { CaptionEntry } from "./useCaptions";
 import { Avatar } from "./Avatar";
 
@@ -69,6 +69,29 @@ export function LanguagePicker({ lang, setLang }: { lang: string; setLang: (code
             </option>
           ))}
         </select>
+    </label>
+  );
+}
+
+/** "Show captions in" picker: everyone's finished sentences are translated into this language. */
+export function ShowInPicker({ showIn, setShowIn }: { showIn: string; setShowIn: (code: string) => void }) {
+  return (
+    <label className="pointer-events-auto flex items-center gap-1.5 rounded-xl bg-ink-950/70 px-2 py-1 text-xs text-ink-300 backdrop-blur focus-within:ring-2 focus-within:ring-brand">
+      <Subtitles className="size-3.5" aria-hidden />
+      <span className="sr-only">Show captions in (translate into this language)</span>
+      <select
+        value={showIn}
+        onChange={(e) => setShowIn(e.target.value)}
+        className="max-w-[8.5rem] truncate bg-transparent text-xs text-white focus:outline-none sm:max-w-none [&>option]:bg-ink-900"
+        title="Translate everyone's captions into this language"
+      >
+        <option value="">Show as spoken</option>
+        {TRANSLATE_LANGUAGES.map((l) => (
+          <option key={l.code} value={l.code}>
+            Show in {l.label}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }

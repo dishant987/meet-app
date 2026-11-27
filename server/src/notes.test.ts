@@ -166,3 +166,23 @@ test("AI answers are cleaned: code fences and **bold** markdown removed, missing
   assert.deepEqual(n.keyPoints, ["Venue booked"]);
   assert.deepEqual(n.decisions, []);
 });
+
+test("translated captions: only people in the call, known languages, one AI call per line and language", async () => {
+  aiReply = () => chatAnswer(JSON.stringify({ text: "हम 15 नवंबर को लॉन्च करेंगे" }));
+  const { roomCode, participantId } = await meetingWithSpeech([]);
+  const line = `We launch on 15 Nov ${Date.now()}`; // unique, so the cache from other runs can't answer
+
+  const before = aiCalls.length;
+  const first = await json(await call("POST", `/meetings/${roomCode}/translate`, { participantId, text: line, to: "hi" }));
+  assert.equal(first.data.text, "हम 15 नवंबर को लॉन्च करेंगे");
+  const again = await json(await call("POST", `/meetings/${roomCode}/translate`, { participantId, text: line, to: "hi" }));
+  assert.equal(again.data.text, first.data.text);
+  assert.equal(aiCalls.length - before, 1, "second viewer is served from the cache");
+
+  assert.equal((await call("POST", `/meetings/${roomCode}/translate`, { participantId: "nobody", text: line, to: "hi" })).status, 403);
+  assert.equal((await call("POST", `/meetings/${roomCode}/translate`, { participantId, text: line, to: "xx" })).status, 400);
+
+  aiReply = () => new Response("", { status: 400 }); // every provider refuses
+  const failed = await call("POST", `/meetings/${roomCode}/translate`, { participantId, text: line + " again", to: "hi" });
+  assert.equal(failed.status, 503);
+});

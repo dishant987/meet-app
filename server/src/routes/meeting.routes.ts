@@ -19,6 +19,7 @@ import {
   startRecordingBody,
   transcriptBody,
   chatBody,
+  translateBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -64,6 +65,8 @@ meetingRoutes.patch(
   validate({ params: roomCodeParams, body: hostBody.extend({ notes: notesContent }) }),
   meeting.updateNotes,
 );
+// ~1 finished line every few seconds per speaker; 120/min per viewer covers a busy call
+meetingRoutes.post("/:roomCode/translate", limit(120), validate({ params: roomCodeParams, body: translateBody }), meeting.translate);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

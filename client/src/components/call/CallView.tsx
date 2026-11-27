@@ -21,7 +21,7 @@ import { ControlBar, type Panel } from "./ControlBar";
 import { SidePanel } from "./SidePanel";
 import { FloatingReactions, useReactions } from "./Reactions";
 import { useCaptions } from "./useCaptions";
-import { CaptionsOverlay, LanguagePicker } from "./CaptionsOverlay";
+import { CaptionsOverlay, LanguagePicker, ShowInPicker } from "./CaptionsOverlay";
 import { stopRecording } from "@/lib/recorder";
 import { useHostControls, type HostControls } from "./useHostControls";
 import { useBackgroundEffect } from "@/lib/background";
@@ -195,12 +195,13 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
               </div>
             )}
             {captions.anyoneWatching && (
-              <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2">
+              <div className="absolute top-3 left-1/2 z-10 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
                 <div className="flex items-center gap-1.5 rounded-xl bg-ink-950/70 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-white backdrop-blur">
                   <CaptionsIcon className="size-3.5 text-brand" aria-hidden /> Captions on
                   <span className="hidden text-ink-300 sm:inline">· speech is being transcribed</span>
                 </div>
                 {captions.enabled && <LanguagePicker lang={captions.lang} setLang={captions.setLang} />}
+                {captions.enabled && <ShowInPicker showIn={captions.showIn} setShowIn={captions.setShowIn} />}
               </div>
             )}
             {captions.enabled && <CaptionsOverlay captions={captions.captions} />}

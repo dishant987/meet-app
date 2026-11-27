@@ -65,11 +65,149 @@ export async function startCheckout(userId: string, plan: PaidPlan, interval: In
 }
 
 /** Stripe's customer portal: switch plan or monthly/yearly, change card, cancel, download invoices. */
-export async function openPortal(userId: string) {
-  const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { stripeCustomerId: true } });
+export type PortalAction = "manage" | "cancel" | "switch" | "card";
+
+/**
+ * Stripe's customer portal. "manage" opens all of it (invoices, details); the others open just one step
+ * (cancel, switch to another plan/period, update card) and send the person straight back to Billing when done.
+ */
+export async function openPortal(userId: string, action: PortalAction = "manage", target?: { plan: PaidPlan; interval: Interval }) {
+  const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { stripeCustomerId: true, subscriptionId: true, cancelAtPeriodEnd: true } });
   if (!u.stripeCustomerId) throw new AppError(409, "NO_SUBSCRIPTION", "There's no subscription to manage yet.");
-  const session = await stripe().billingPortal.sessions.create({ customer: u.stripeCustomerId, return_url: `${env.CLIENT_URL}/billing` });
+  const back = (result: string) => ({ type: "redirect" as const, redirect: { return_url: `${env.CLIENT_URL}/billing?portal=${result}` } });
+  let flow_data: Stripe.BillingPortal.SessionCreateParams.FlowData | undefined;
+
+  if (action !== "manage" && action !== "card") {
+    if (!u.subscriptionId) throw new AppError(409, "NO_SUBSCRIPTION", "There's no subscription to change.");
+    const sub = await stripe().subscriptions.retrieve(u.subscriptionId);
+    if (!PAID_STATUSES.has(sub.status)) throw new AppError(409, "NO_SUBSCRIPTION", "There's no active subscription to change.");
+    if (action === "cancel") {
+      if (sub.cancel_at_period_end || sub.cancel_at) throw new AppError(409, "ALREADY_CANCELLED", "Your plan is already cancelled.");
+      flow_data = { type: "subscription_cancel", subscription_cancel: { subscription: sub.id }, after_completion: back("cancelled") };
+    } else {
+      if (!target) throw new AppError(400, "PLAN_REQUIRED", "Pick a plan to switch to.");
+      if (sub.cancel_at_period_end || sub.cancel_at) throw new AppError(409, "CANCELLED_PLAN", "Renew your plan first, then switch.");
+      const price = priceIds()[target.plan][target.interval];
+      if (!price) throw new AppError(503, "BILLING_NOT_CONFIGURED", `The ${PLANS[target.plan].name} plan isn't available yet.`);
+      const item = sub.items.data[0]!;
+      if (item.price.id === price) throw new AppError(409, "SAME_PLAN", "You're already on that plan.");
+      flow_data = {
+        type: "subscription_update_confirm",
+        subscription_update_confirm: { subscription: sub.id, items: [{ id: item.id, price, quantity: 1 }] },
+        after_completion: back("updated"),
+      };
+    }
+  } else if (action === "card") {
+    flow_data = { type: "payment_method_update", after_completion: back("card") };
+  }
+
+  const session = await stripe().billingPortal.sessions.create({ customer: u.stripeCustomerId, return_url: `${env.CLIENT_URL}/billing`, flow_data });
   return { url: session.url };
+}
+
+// ---------- change plan / cancel inside MeetApp (no trip to Stripe) ----------
+
+/** The person's live subscription and its one item, or a clear error. */
+async function liveSubscription(userId: string) {
+  const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { stripeCustomerId: true, subscriptionId: true } });
+  if (!u.stripeCustomerId || !u.subscriptionId) throw new AppError(409, "NO_SUBSCRIPTION", "There's no subscription to change.");
+  const sub = await stripe().subscriptions.retrieve(u.subscriptionId);
+  if (!PAID_STATUSES.has(sub.status)) throw new AppError(409, "NO_SUBSCRIPTION", "This plan has ended. Pick a plan to subscribe again.");
+  return { customer: u.stripeCustomerId, sub, item: sub.items.data[0]! };
+}
+const cancelled = (sub: Stripe.Subscription) => sub.cancel_at_period_end || !!sub.cancel_at;
+
+/** What switching to `plan`/`interval` would cost today (Stripe's own proration preview) and when it renews. */
+export async function previewChange(userId: string, plan: PaidPlan, interval: Interval) {
+  const { customer, sub, item } = await liveSubscription(userId);
+  if (cancelled(sub)) throw new AppError(409, "CANCELLED_PLAN", "Renew your plan first, then switch.");
+  const price = priceIds()[plan][interval];
+  if (!price) throw new AppError(503, "BILLING_NOT_CONFIGURED", `The ${PLANS[plan].name} plan isn't available yet.`);
+  if (item.price.id === price) throw new AppError(409, "SAME_PLAN", "You're already on that plan.");
+  const prorationDate = Math.floor(Date.now() / 1000);
+  const [preview, newPrice] = await Promise.all([
+    stripe().invoices.createPreview({
+      customer,
+      subscription: sub.id,
+      subscription_details: { items: [{ id: item.id, price }], proration_behavior: "always_invoice", proration_date: prorationDate },
+    }),
+    stripe().prices.retrieve(price),
+  ]);
+  // a new billing period (monthly <-> yearly) starts today; otherwise the renewal date stays
+  const periodChanges = item.price.recurring?.interval !== interval;
+  const renewsAt = periodChanges ? addPeriod(new Date(), interval) : new Date(item.current_period_end * 1000);
+  return {
+    plan,
+    planName: PLANS[plan].name,
+    interval,
+    currency: preview.currency,
+    dueToday: Math.max(0, preview.total), // charged to the saved card right away
+    credit: Math.max(0, -preview.total), // a downgrade leaves credit for the next invoices
+    nextAmount: newPrice.unit_amount ?? 0,
+    renewsAt,
+    prorationDate,
+    upgrade: preview.total > 0,
+  };
+}
+const addPeriod = (d: Date, interval: Interval) =>
+  interval === "year" ? new Date(Date.UTC(d.getUTCFullYear() + 1, d.getUTCMonth(), d.getUTCDate())) : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()));
+
+/** Switch plan now: Stripe charges the difference to the saved card (or keeps a credit). If the card fails, nothing changes. */
+export async function changePlan(userId: string, plan: PaidPlan, interval: Interval, prorationDate?: number) {
+  const { sub, item } = await liveSubscription(userId);
+  if (cancelled(sub)) throw new AppError(409, "CANCELLED_PLAN", "Renew your plan first, then switch.");
+  const price = priceIds()[plan][interval];
+  if (!price) throw new AppError(503, "BILLING_NOT_CONFIGURED", `The ${PLANS[plan].name} plan isn't available yet.`);
+  if (item.price.id === price) throw new AppError(409, "SAME_PLAN", "You're already on that plan.");
+  // the preview's time keeps the charge exactly as shown (only if it's still within this billing period)
+  const at = prorationDate && prorationDate <= item.current_period_end && prorationDate >= item.current_period_start ? prorationDate : undefined;
+  let updated: Stripe.Subscription;
+  try {
+    updated = await stripe().subscriptions.update(sub.id, {
+      items: [{ id: item.id, price }],
+      proration_behavior: "always_invoice",
+      proration_date: at,
+      payment_behavior: "error_if_incomplete",
+      expand: ["latest_invoice"],
+    });
+  } catch (err) {
+    if (err instanceof Stripe.errors.StripeCardError)
+      throw new AppError(402, "PAYMENT_FAILED", `Your card was declined (${err.message.replace(/\.$/, "")}). Update your card and try again. Your plan didn't change.`);
+    throw err;
+  }
+  await applySubscription(updated);
+  const inv = updated.latest_invoice;
+  if (inv && typeof inv !== "string") await sendReceipt(inv);
+  return { plan, interval };
+}
+
+export type CancelReason = "too_expensive" | "missing_features" | "unused" | "switched_service" | "too_complex" | "low_quality" | "customer_service" | "other";
+
+/** Cancel at the end of the paid period, right from MeetApp (optional reason goes to Stripe for reporting). */
+export async function cancelPlan(userId: string, reason?: CancelReason, comment?: string) {
+  const { sub } = await liveSubscription(userId);
+  if (cancelled(sub)) throw new AppError(409, "ALREADY_CANCELLED", "Your plan is already cancelled.");
+  const updated = await stripe().subscriptions.update(sub.id, {
+    cancel_at_period_end: true,
+    cancellation_details: reason || comment ? { feedback: reason, comment: comment || undefined } : undefined,
+  });
+  await applySubscription(updated);
+  return { cancelled: true };
+}
+
+/** Undo a cancellation without leaving MeetApp: the plan renews as normal again. */
+export async function renew(userId: string) {
+  const u = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { subscriptionId: true } });
+  if (!u.subscriptionId) throw new AppError(409, "NO_SUBSCRIPTION", "There's no subscription to renew.");
+  const sub = await stripe().subscriptions.retrieve(u.subscriptionId);
+  if (!PAID_STATUSES.has(sub.status)) throw new AppError(409, "SUBSCRIPTION_ENDED", "This plan has already ended. Pick a plan to subscribe again.");
+  // Stripe takes only one of the two: undo whichever way it was cancelled (newer versions use `cancel_at`)
+  const updated = await stripe().subscriptions.update(
+    sub.id,
+    sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" as unknown as number },
+  );
+  await applySubscription(updated);
+  return { renewed: true };
 }
 
 // ---------- billing emails (each one exactly once) ----------

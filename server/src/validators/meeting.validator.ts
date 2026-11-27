@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRANSLATE_LANGUAGES, type TranslateLang } from "../services/translate.service.js";
 
 export const roomCodeParams = z.object({
   roomCode: z.string().regex(/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/, "Invalid meeting code"),
@@ -46,6 +47,12 @@ export const joinTokenBody = z.object({
 });
 export const idParams = roomCodeParams.extend({ id: z.string().min(1).max(40) });
 export const joinRequestBody = z.object({ ticket: z.string().min(1).max(100) });
+
+export const translateBody = z.object({
+  participantId: z.string().min(1).max(40),
+  text: z.string().trim().min(1).max(1000),
+  to: z.enum(Object.keys(TRANSLATE_LANGUAGES) as [TranslateLang, ...TranslateLang[]]),
+});
 
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),

@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import * as meetingService from "../services/meeting.service.js";
 import * as askService from "../services/ask.service.js";
 import * as searchService from "../services/search.service.js";
+import * as translateService from "../services/translate.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -60,6 +61,10 @@ export async function regenerateNotes(req: Request<{ roomCode: string }>, res: R
 
 export async function updateNotes(req: Request<{ roomCode: string }>, res: Response) {
   res.json({ success: true, data: await meetingService.updateNotes(req.params.roomCode, access(req), req.body.notes) });
+}
+
+export async function translate(req: Request<{ roomCode: string }>, res: Response) {
+  res.json({ success: true, data: await translateService.translateCaption(req.params.roomCode, req.body.participantId, req.body.text, req.body.to) });
 }
 
 export async function saveChat(req: Request<{ roomCode: string }>, res: Response) {

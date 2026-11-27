@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { ArrowUpRight, CircleSlash, CreditCard, Crown, Download, ExternalLink, Loader2, Receipt, X } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleSlash, CreditCard, Crown, Download, ExternalLink, Loader2, Receipt, RotateCcw, X, XCircle } from "lucide-react";
 import { cn } from "cn";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PeriodSwitch, PlanCards, money, planButton, yearlySaving, type Period } from "@/components/PlanCards";
-import { billingApi, errorMessage, type BillingOverview, type PaidPlan, type PublicPlan } from "@/lib/api";
+import { billingApi, errorMessage, type BillingOverview, type PaidPlan, type PortalAction, type PublicPlan } from "@/lib/api";
 import { CheckoutResult, type CheckoutState } from "@/components/billing/CheckoutResult";
+import { CancelPlanDialog, ChangePlanDialog } from "@/components/billing/PlanDialogs";
 import { confetti } from "@/lib/confetti";
 import { useAuth } from "@/lib/auth";
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -35,13 +36,16 @@ function Meter({ label, used, max }: { label: string; used: number; max: number 
   );
 }
 
+const action =
+  "flex h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium transition hover:border-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-60";
+
 export function BillingPage() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<BillingOverview | null>(null);
   const [error, setError] = useState("");
   const [plans, setPlans] = useState<PublicPlan[] | null>(null);
   const [period, setPeriod] = useState<Period>(params.get("period") === "month" ? "month" : "year");
-  const [busy, setBusy] = useState<PaidPlan | "portal" | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
   async function checkout(plan: PaidPlan, p: Period = period) {
     setBusy(plan);
@@ -52,26 +56,68 @@ export function BillingPage() {
       setBusy(null);
     }
   }
-  async function go(_kind: "portal") {
-    setBusy("portal");
+  /** Stripe's portal: one step (cancel / switch / card) that comes straight back here, or all of it ("manage"). */
+  async function go(action: PortalAction, plan?: PaidPlan) {
+    setBusy(plan ? `switch-${plan}` : action);
     try {
-      window.location.href = await billingApi.portal();
+      window.location.href = await billingApi.portal(action, plan, period);
     } catch (err) {
       toast.error(errorMessage(err));
       setBusy(null);
     }
   }
 
+  async function renewPlan() {
+    setBusy("renew");
+    try {
+      await billingApi.renew();
+      const d = await billingApi.overview();
+      setData(d);
+      setNotice({ tone: "good", title: `${d.limits.name} renewed.`, text: d.billing?.renewsAt ? `It renews as normal on ${day(d.billing.renewsAt)}.` : "It renews as normal." });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const [switchTo, setSwitchTo] = useState<{ plan: PaidPlan; interval: Period } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  async function switched() {
+    const d = await billingApi.overview();
+    setData(d);
+    setSwitchTo(null);
+    setNotice({
+      tone: "good",
+      title: `You're on ${d.limits.name} now.`,
+      text: `Billed ${d.billing?.interval === "year" ? "yearly" : "monthly"}${d.billing?.renewsAt ? `, next payment on ${day(d.billing.renewsAt)}` : ""}. The receipt is on its way to your email.`,
+    });
+    if (d.plan === "BUSINESS") confetti();
+  }
+  async function cancelled() {
+    const d = await billingApi.overview();
+    setData(d);
+    setCancelling(false);
+    setNotice({
+      tone: "info",
+      title: "Your plan is cancelled.",
+      text: d.billing?.renewsAt ? `You keep ${d.limits.name} until ${day(d.billing.renewsAt)}, then move to Free. We've emailed you a confirmation.` : "You've moved to the Free plan.",
+    });
+  }
+
   const { user } = useAuth();
   const [result, setResult] = useState<CheckoutState>(null);
-  const [cancelledNote, setCancelledNote] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "good" | "info"; title: string; text: string } | null>(null);
 
   useEffect(() => {
     const back = params.get("checkout");
     // from the landing page's pricing: /billing?upgrade=PRO&period=year starts that checkout straight away
     const upgrade = params.get("upgrade");
     if (back === "success") setResult("confirming");
-    if (back === "cancelled") setCancelledNote(true);
+    if (back === "cancelled") setNotice({ tone: "info", title: "Checkout cancelled.", text: "No charge was made. You can upgrade any time." });
+    // back from one step in Stripe's portal (it sends people straight back here)
+    const portal = params.get("portal");
     let tries = 0;
     let stop = false;
     // back from a payment: ask until Stripe says the plan is on (a few seconds), then celebrate
@@ -79,6 +125,17 @@ export function BillingPage() {
       billingApi.overview().then((d) => {
         if (stop) return;
         setData(d);
+        if (portal === "cancelled")
+          setNotice({
+            tone: "info",
+            title: "Your plan is cancelled.",
+            text: d.billing?.renewsAt ? `You keep ${d.limits.name} until ${day(d.billing.renewsAt)}, then move to Free. We've emailed you a confirmation.` : "You've moved to the Free plan.",
+          });
+        if (portal === "updated") {
+          setNotice({ tone: "good", title: `You're on ${d.limits.name} now.`, text: `Billed ${d.billing?.interval === "year" ? "yearly" : "monthly"}. Stripe adjusts the price for the days already paid.` });
+          if (d.plan === "BUSINESS") confetti();
+        }
+        if (portal === "card") setNotice({ tone: "good", title: "Card updated.", text: "Your next payments use the new card." });
         if (back !== "success") {
           if ((upgrade === "PRO" || upgrade === "BUSINESS") && d.plan === "FREE" && d.billing) void checkout(upgrade, period);
           return;
@@ -92,7 +149,7 @@ export function BillingPage() {
         return new Promise<void>((r) => setTimeout(r, 2000)).then(load);
       });
     load().catch((err) => setError(errorMessage(err)));
-    if (back || upgrade) setParams({}, { replace: true });
+    if (back || upgrade || portal) setParams({}, { replace: true });
     billingApi.plans().then(setPlans).catch(() => setPlans([]));
     return () => {
       stop = true;
@@ -113,13 +170,23 @@ export function BillingPage() {
         </div>
       </div>
 
-      {cancelledNote && (
-        <div role="status" className="flex items-start gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm">
-          <CircleSlash className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      {notice && (
+        <div
+          role="status"
+          className={cn(
+            "flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm",
+            notice.tone === "good" ? "border-emerald-500/30 bg-emerald-500/10" : "border-border bg-card",
+          )}
+        >
+          {notice.tone === "good" ? (
+            <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+          ) : (
+            <CircleSlash className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          )}
           <p className="flex-1">
-            <span className="font-medium">Checkout cancelled.</span> <span className="text-muted-foreground">No charge was made. You can upgrade any time.</span>
+            <span className="font-medium">{notice.title}</span> <span className="text-muted-foreground">{notice.text}</span>
           </p>
-          <button type="button" aria-label="Dismiss" onClick={() => setCancelledNote(false)} className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
             <X className="size-4" />
           </button>
         </div>
@@ -163,12 +230,27 @@ export function BillingPage() {
               )}
               {!paid && <p className="mt-1 text-sm text-muted-foreground">Everything you need to start. Upgrade when you outgrow it.</p>}
               {b?.canManage && (
-                <button type="button" onClick={() => go("portal")} disabled={!!busy}
-                  className="mt-4 flex h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium transition hover:border-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-60">
-                  {busy === "portal" ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />}{" "}
-                  {paid && b.cancelAtPeriodEnd ? "Renew subscription" : "Manage subscription"}
-                  <ExternalLink className="size-3.5 text-muted-foreground" aria-hidden />
-                </button>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {paid && b.cancelAtPeriodEnd && (
+                    <button type="button" onClick={renewPlan} disabled={!!busy} className={cn(action, "border-brand bg-brand text-ink-950 hover:brightness-95")}>
+                      {busy === "renew" ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />} Renew {data.limits.name}
+                    </button>
+                  )}
+                  {paid && (
+                    <button type="button" onClick={() => go("card")} disabled={!!busy} className={cn(action, b.status === "past_due" && "border-brand bg-brand text-ink-950")}>
+                      {busy === "card" ? <Loader2 className="size-4 animate-spin" /> : <CreditCard className="size-4" />} Update card
+                    </button>
+                  )}
+                  {paid && !b.cancelAtPeriodEnd && (
+                    <button type="button" onClick={() => setCancelling(true)} disabled={!!busy} className={cn(action, "text-red-600 hover:border-red-500 dark:text-red-400")}>
+                      <XCircle className="size-4" /> Cancel plan
+                    </button>
+                  )}
+                  <button type="button" onClick={() => go("manage")} disabled={!!busy} className={cn(action, "border-transparent px-2 text-muted-foreground hover:text-foreground")}>
+                    {busy === "manage" ? <Loader2 className="size-4 animate-spin" /> : <Receipt className="size-4" />} Invoices & billing details
+                    <ExternalLink className="size-3.5" aria-hidden />
+                  </button>
+                </div>
               )}
             </section>
 
@@ -200,15 +282,21 @@ export function BillingPage() {
                 period={period}
                 current={data.plan}
                 action={(p, featured) =>
-                  p.id === data.plan ? (
+                  p.id === data.plan && (!paid || b?.interval === period) ? (
                     <button type="button" disabled className={planButton(false)}>
                       Current plan
                     </button>
                   ) : p.id === "FREE" ? (
-                    <p className="text-center text-sm text-muted-foreground">To move to Free, cancel in Manage subscription.</p>
+                    <p className="text-center text-sm text-muted-foreground">To move to Free, cancel your plan above.</p>
                   ) : paid ? (
-                    <button type="button" onClick={() => go("portal")} disabled={!!busy || !p.prices} className={planButton(featured)}>
-                      {busy === "portal" && <Loader2 className="size-4 animate-spin" />} {p.prices ? `Switch to ${p.name}` : "Coming soon"}
+                    <button
+                      type="button"
+                      onClick={() => setSwitchTo({ plan: p.id as PaidPlan, interval: period })}
+                      disabled={!!busy || !p.prices?.[period] || !!b?.cancelAtPeriodEnd}
+                      title={b?.cancelAtPeriodEnd ? "Renew your plan first, then switch" : undefined}
+                      className={planButton(featured)}
+                    >
+                      {!p.prices ? "Coming soon" : b?.cancelAtPeriodEnd ? "Renew to switch" : `Switch to ${p.name} ${period === "year" ? "yearly" : "monthly"}`}
                     </button>
                   ) : (
                     <button type="button" onClick={() => checkout(p.id as PaidPlan)} disabled={!!busy || !p.prices} className={planButton(featured)}>
@@ -277,6 +365,8 @@ export function BillingPage() {
           </section>
         </>
       )}
+      <ChangePlanDialog target={switchTo} current={`${data?.limits.name ?? ""} · ${b?.interval === "year" ? "yearly" : "monthly"}`} onClose={() => setSwitchTo(null)} onDone={switched} />
+      <CancelPlanDialog open={cancelling} plan={data?.limits.name ?? ""} endsAt={b?.renewsAt} onClose={() => setCancelling(false)} onDone={cancelled} />
       <CheckoutResult state={result} data={data} email={user?.email} onClose={() => setResult(null)} />
     </div>
   );
