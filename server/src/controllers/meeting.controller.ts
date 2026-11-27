@@ -3,6 +3,7 @@ import * as meetingService from "../services/meeting.service.js";
 import * as askService from "../services/ask.service.js";
 import * as searchService from "../services/search.service.js";
 import * as translateService from "../services/translate.service.js";
+import * as actionsService from "../services/actions.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -175,6 +176,16 @@ export async function ask(req: Request<{ roomCode: string }>, res: Response) {
 export async function questions(req: Request<{ roomCode: string }>, res: Response) {
   res.set("cache-control", "no-store");
   res.json({ success: true, data: await askService.myQuestions(req.params.roomCode, req.user!.id) });
+}
+
+export async function actions(req: Request, res: Response) {
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data: await actionsService.listActions(req.user!.id) });
+}
+
+export async function setActionDone(req: Request<{ roomCode: string; index: string }>, res: Response) {
+  const index = Number(req.params.index);
+  res.json({ success: true, data: await actionsService.setActionDone(req.params.roomCode, access(req), index, req.body.task, req.body.done) });
 }
 
 export async function search(req: Request, res: Response) {

@@ -54,6 +54,11 @@ export const translateBody = z.object({
   to: z.enum(Object.keys(TRANSLATE_LANGUAGES) as [TranslateLang, ...TranslateLang[]]),
 });
 
+export const actionParams = roomCodeParams.extend({
+  index: z.coerce.number().int().min(0).max(49),
+});
+export const actionBody = z.object({ task: z.string().max(1000), done: z.boolean() });
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

@@ -20,6 +20,8 @@ import {
   transcriptBody,
   chatBody,
   translateBody,
+  actionParams,
+  actionBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -35,6 +37,7 @@ meetingRoutes.post("/", limit(20), validate({ body: createMeetingBody }), invite
 meetingRoutes.get("/mine", requireConfirmed, limit(120), validate({ query: myMeetingsQuery }), meeting.mine);
 meetingRoutes.get("/stats", requireConfirmed, limit(60), meeting.stats);
 meetingRoutes.get("/calendar", requireConfirmed, limit(120), validate({ query: calendarQuery }), meeting.calendar);
+meetingRoutes.get("/actions", requireConfirmed, limit(60), meeting.actions);
 meetingRoutes.get("/search", requireConfirmed, limit(60), validate({ query: searchQuery }), meeting.search);
 meetingRoutes.post("/rsvp", limit(30), validate({ body: rsvpBody }), meeting.rsvp);
 meetingRoutes.get("/series/:seriesId/current", limit(60), validate({ params: seriesParams }), meeting.seriesCurrent);
@@ -67,6 +70,7 @@ meetingRoutes.patch(
 );
 // ~1 finished line every few seconds per speaker; 120/min per viewer covers a busy call
 meetingRoutes.post("/:roomCode/translate", limit(120), validate({ params: roomCodeParams, body: translateBody }), meeting.translate);
+meetingRoutes.patch("/:roomCode/actions/:index", limit(60), validate({ params: actionParams, body: actionBody }), meeting.setActionDone);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

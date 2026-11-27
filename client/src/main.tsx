@@ -106,6 +106,10 @@ const CalendarPage = page(
   () => import("@/pages/CalendarPage"),
   (m) => m.CalendarPage,
 );
+const ActionsPage = page(
+  () => import("@/pages/ActionsPage"),
+  (m) => m.ActionsPage,
+);
 const SearchPage = page(
   () => import("@/pages/SearchPage"),
   (m) => m.SearchPage,
@@ -178,6 +182,7 @@ const router = createBrowserRouter([
           { path: "/meetings", element: <MyMeetingsPage /> },
           { path: "/profile", element: <ProfilePage /> },
           { path: "/calendar", element: <CalendarPage /> },
+          { path: "/actions", element: <ActionsPage /> },
           { path: "/search", element: <SearchPage /> },
           { path: "/teams", element: <TeamsPage /> },
           { path: "/teams/:teamId", element: <TeamPage /> },

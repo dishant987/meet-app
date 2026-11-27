@@ -20,6 +20,7 @@ export const notesContent = z.object({
         task: str.max(1000),
         owner: str.max(100).nullish().transform((v) => v || null),
         dueDate: str.max(100).nullish().transform((v) => v || null),
+        done: z.boolean().optional(), // ticked on the notes page / action items page
       }),
     )
     .max(50)

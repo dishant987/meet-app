@@ -91,6 +91,7 @@ export const notesForm = z.object({
         task: z.string().trim().min(1, "Every to-do needs a task").max(1000, "To-dos can be up to 1000 characters"),
         owner: z.string().trim().max(100, "Owner names can be up to 100 characters").nullable(),
         dueDate: z.string().trim().max(100, "Due dates can be up to 100 characters").nullable(),
+        done: z.boolean().optional(),
       }),
     )
     .max(50, "Up to 50 to-dos"),

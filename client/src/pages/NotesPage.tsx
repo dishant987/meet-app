@@ -37,6 +37,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { useAuth } from "@/lib/auth";
 import { NotesEditor } from "@/components/notes/NotesEditor";
 import { Recordings } from "@/components/notes/Recordings";
+import { DoneCheckbox } from "@/components/notes/DoneCheckbox";
 
 const fmtTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -74,7 +75,7 @@ function Section({ icon, title, count, children }: { icon: React.ReactNode; titl
   );
 }
 
-function NotesView({ n }: { n: NotesContent }) {
+function NotesView({ n, onToggle }: { n: NotesContent; onToggle?: (index: number, done: boolean) => void }) {
   return (
     <div className="grid gap-4 print:block">
       <Section icon={<AlignLeft className="size-4 text-brand" />} title="Summary">
@@ -87,10 +88,14 @@ function NotesView({ n }: { n: NotesContent }) {
             {n.actionItems.map((a, i) => (
               <li key={i} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-4">
                 <span className="flex flex-1 gap-3">
-                  <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border border-border text-[11px] font-semibold text-muted-foreground">
-                    {i + 1}
-                  </span>
-                  <span>{a.task}</span>
+                  {onToggle ? (
+                    <DoneCheckbox done={!!a.done} task={a.task} onChange={(done) => onToggle(i, done)} />
+                  ) : (
+                    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border border-border text-[11px] font-semibold text-muted-foreground">
+                      {i + 1}
+                    </span>
+                  )}
+                  <span className={cn(a.done && "text-muted-foreground line-through")}>{a.task}</span>
                 </span>
                 <span className="flex shrink-0 gap-2 pl-8 text-xs sm:pl-0">
                   <span className={cn("rounded-lg px-2 py-1", a.owner ? "bg-brand/25 font-medium" : "bg-muted text-muted-foreground")}>
@@ -379,6 +384,23 @@ export function NotesPage() {
     }
   }
 
+  // Tick an action item: shown at once, undone if the server says no.
+  async function toggleAction(index: number, done: boolean) {
+    const setDone = (value: boolean) =>
+      setData((d) =>
+        d?.notes ? { ...d, notes: { ...d.notes, actionItems: d.notes.actionItems.map((a, j) => (j === index ? { ...a, done: value } : a)) } } : d,
+      );
+    const task = data?.notes?.actionItems[index]?.task ?? "";
+    setDone(done);
+    try {
+      await meetingsApi.setActionDone(roomCode, index, task, done, headers);
+    } catch (e) {
+      setDone(!done);
+      toast.error(errorMessage(e));
+      if (e instanceof ApiError && e.status === 409) void load(); // the host changed the list meanwhile
+    }
+  }
+
   async function save(content: NotesContent) {
     const notes = await meetingsApi.updateNotes(roomCode, hostKey, content); // errors shown by the editor
     setData((d) => (d ? { ...d, notes } : d));
@@ -585,7 +607,7 @@ export function NotesPage() {
               <NotesEditor initial={notes} onCancel={() => setEditing(false)} onSave={save} />
             ) : tab === "notes" ? (
               <>
-                <NotesView n={notes} />
+                <NotesView n={notes} onToggle={toggleAction} />
                 <p className="mt-6 text-center text-xs text-muted-foreground">
                   Written by AI ({notes.provider ?? "unknown"}) from {data.lineCount} caption lines. AI can make mistakes — check
                   important details against the transcript.

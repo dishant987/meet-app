@@ -241,3 +241,42 @@ test("calendar: my meetings in a date range, nobody else's, range checked", asyn
   assert.equal((await me("GET", `/meetings/calendar?from=${encodeURIComponent(day(5))}&to=${encodeURIComponent(day(1))}`)).status, 400);
   assert.equal((await browser()("GET", `/meetings/calendar?from=${encodeURIComponent(day(1))}&to=${encodeURIComponent(day(5))}`)).status, 401);
 });
+
+test("action items: list from my meetings' notes, tick done (members only), host edits keep it, stale index refused", async () => {
+  const host = await person("Neha");
+  const { roomCode } = await meetingWithTalk(host, "Launch sync");
+  const meeting = await prisma.meeting.findUniqueOrThrow({ where: { roomCode } });
+  await prisma.notes.create({
+    data: {
+      meetingId: meeting.id,
+      status: "READY",
+      title: "Launch sync",
+      actionItems: [{ task: "Book the venue", owner: "Neha", dueDate: "Friday" }, { task: "Send the press release", owner: null, dueDate: null }],
+    },
+  });
+
+  const list = await host("GET", "/meetings/actions");
+  assert.equal(list.status, 200);
+  const mine = list.body.data.filter((a: any) => a.roomCode === roomCode);
+  assert.deepEqual(mine.map((a: any) => [a.index, a.task, a.done]), [[0, "Book the venue", false], [1, "Send the press release", false]]);
+  assert.equal(mine[0].meetingTitle, "Launch sync");
+
+  const tick = await host("PATCH", `/meetings/${roomCode}/actions/0`, { task: "Book the venue", done: true });
+  assert.equal(tick.status, 200);
+  const after = (await host("GET", "/meetings/actions")).body.data.find((a: any) => a.roomCode === roomCode && a.index === 0);
+  assert.equal(after.done, true);
+
+  // host edits the notes and keeps the item: the tick survives
+  const notes = (await host("GET", `/meetings/${roomCode}/notes`)).body.data.notes;
+  const edited = await host("PATCH", `/meetings/${roomCode}/notes`, { notes: { ...notes, actionItems: notes.actionItems.slice().reverse() } });
+  assert.equal(edited.status, 200);
+  assert.equal((await host("PATCH", `/meetings/${roomCode}/actions/0`, { task: "Book the venue", done: false })).status, 409, "index moved");
+  const moved = (await host("GET", "/meetings/actions")).body.data.find((a: any) => a.roomCode === roomCode && a.task === "Book the venue");
+  assert.deepEqual([moved.index, moved.done], [1, true]);
+
+  const stranger = await person("Omar");
+  assert.equal((await stranger("GET", "/meetings/actions")).body.data.some((a: any) => a.roomCode === roomCode), false);
+  assert.equal((await stranger("PATCH", `/meetings/${roomCode}/actions/1`, { task: "Book the venue", done: false })).status, 403);
+  assert.equal((await host("PATCH", `/meetings/${roomCode}/actions/99`, { task: "x", done: true })).status, 400);
+  assert.equal((await browser()("GET", "/meetings/actions")).status, 401);
+});

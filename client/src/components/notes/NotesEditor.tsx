@@ -38,7 +38,7 @@ export function NotesEditor({
       decisions: lines(decisions),
       openQuestions: lines(questions),
       actionItems: items
-        .map((a) => ({ task: a.task.trim(), owner: a.owner?.trim() || null, dueDate: a.dueDate?.trim() || null }))
+        .map((a) => ({ task: a.task.trim(), owner: a.owner?.trim() || null, dueDate: a.dueDate?.trim() || null, done: a.done }))
         .filter((a) => a.task),
     });
     if (result.errors) return setError(Object.values(result.errors)[0]!);

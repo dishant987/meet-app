@@ -63,7 +63,9 @@ export type Meeting = {
   startedAt?: string | null;
   endedAt?: string | null;
 };
-export type ActionItem = { task: string; owner: string | null; dueDate: string | null };
+export type ActionItem = { task: string; owner: string | null; dueDate: string | null; done?: boolean };
+/** One to-do on the Action items page (from any meeting I can see). */
+export type TrackedAction = Required<ActionItem> & { roomCode: string; meetingTitle: string; meetingAt: string; index: number };
 export type NotesContent = {
   title: string;
   summary: string;
@@ -223,6 +225,11 @@ export const meetingsApi = {
     api.get<{ data: ChatRow[] }>(`/meetings/${roomCode}/chat`, { headers }).then((r) => r.data.data),
   /** Keeps a sent chat message with the meeting (best effort: the call itself already delivered it). */
   saveChat: (roomCode: string, participantId: string, text: string) => api.post(`/meetings/${roomCode}/chat`, { participantId, text }),
+  /** Every action item from my meetings' notes (signed in). */
+  actions: () => api.get<{ data: TrackedAction[] }>("/meetings/actions").then((r) => r.data.data),
+  /** Tick / untick one action item; `task` makes sure it's still the same item. */
+  setActionDone: (roomCode: string, index: number, task: string, done: boolean, headers: Record<string, string> = {}) =>
+    api.patch(`/meetings/${roomCode}/actions/${index}`, { task, done }, { headers }),
   /** One finished caption line in the viewer's language (`to` = "hi", "en", ...). */
   translate: (roomCode: string, participantId: string, text: string, to: string) =>
     api.post<{ data: { text: string } }>(`/meetings/${roomCode}/translate`, { participantId, text, to }).then((r) => r.data.data.text),
