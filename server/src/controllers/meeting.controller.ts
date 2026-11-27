@@ -5,6 +5,7 @@ import * as searchService from "../services/search.service.js";
 import * as translateService from "../services/translate.service.js";
 import * as actionsService from "../services/actions.service.js";
 import * as pollService from "../services/poll.service.js";
+import * as whiteboardService from "../services/whiteboard.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -204,6 +205,15 @@ export async function vote(req: Request<{ roomCode: string; pollId: string }>, r
 
 export async function closePoll(req: Request<{ roomCode: string; pollId: string }>, res: Response) {
   res.json({ success: true, data: await pollService.closePoll(req.params.roomCode, access(req), req.params.pollId) });
+}
+
+export async function getWhiteboard(req: Request<{ roomCode: string }>, res: Response) {
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data: await whiteboardService.getWhiteboard(req.params.roomCode, access(req)) });
+}
+
+export async function saveWhiteboard(req: Request<{ roomCode: string }>, res: Response) {
+  res.json({ success: true, data: await whiteboardService.saveWhiteboard(req.params.roomCode, req.body.participantId, req.body.elements) });
 }
 
 export async function search(req: Request, res: Response) {

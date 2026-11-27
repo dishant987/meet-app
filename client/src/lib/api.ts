@@ -244,6 +244,11 @@ export const meetingsApi = {
     api.post(`/meetings/${roomCode}/polls/${pollId}/vote`, { participantId, option }),
   closePoll: (roomCode: string, pollId: string, hostKey: string | undefined) =>
     api.post(`/meetings/${roomCode}/polls/${pollId}/close`, { hostKey }, { headers: hostHeaders(hostKey) }),
+  /** Saved whiteboard drawing (Excalidraw elements; restore them before drawing). */
+  whiteboard: (roomCode: string, headers: Record<string, string>) =>
+    api.get<{ data: { elements: unknown[]; updatedAt: string | null } }>(`/meetings/${roomCode}/whiteboard`, { headers }).then((r) => r.data.data),
+  saveWhiteboard: (roomCode: string, participantId: string, elements: readonly unknown[]) =>
+    api.put(`/meetings/${roomCode}/whiteboard`, { participantId, elements }, { timeout: 30_000 }),
   /** Every action item from my meetings' notes (signed in). */
   actions: () => api.get<{ data: TrackedAction[] }>("/meetings/actions").then((r) => r.data.data),
   /** Tick / untick one action item; `task` makes sure it's still the same item. */

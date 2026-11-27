@@ -223,3 +223,24 @@ test("polls: host asks, members vote once (can change), host closes, results rea
   assert.ok(aiBodies.some((b) => b.includes("Poll: Which day? -> Monday 1, Tuesday 1 (2 votes)")), "poll results in the AI prompt");
   assert.equal((await call("POST", `/meetings/${roomCode}/polls`, { hostKey, question: "Late?", options: ["a", "b"] })).status, 409, "meeting ended");
 });
+
+test("whiteboard: participants save (bigger bodies allowed), members load, outsiders and junk refused", async () => {
+  const { roomCode, participantId } = await meetingWithSpeech([]);
+  const empty = await json(await call("GET", `/meetings/${roomCode}/whiteboard`, undefined, { "x-participant-id": participantId }));
+  assert.deepEqual(empty.data, { elements: [], updatedAt: null });
+
+  // ~300 KB: over the normal 100 KB limit, under the whiteboard's 1 MB
+  const points = Array.from({ length: 6000 }, (_, i) => [i, i * 2]);
+  const elements = [{ id: "a1", type: "freedraw", version: 3, points }, { id: "b2", type: "rectangle", version: 1, isDeleted: true }];
+  const saved = await call("PUT", `/meetings/${roomCode}/whiteboard`, { participantId, elements });
+  assert.equal(saved.status, 200);
+  const loaded = await json(await call("GET", `/meetings/${roomCode}/whiteboard`, undefined, { "x-participant-id": participantId }));
+  assert.deepEqual(loaded.data.elements.map((e: any) => [e.id, e.version, e.points?.length ?? 0]), [["a1", 3, 6000], ["b2", 1, 0]]);
+
+  assert.equal((await call("GET", `/meetings/${roomCode}/whiteboard`)).status, 403);
+  assert.equal((await call("PUT", `/meetings/${roomCode}/whiteboard`, { participantId: "nobody", elements })).status, 403);
+  assert.equal((await call("PUT", `/meetings/${roomCode}/whiteboard`, { participantId, elements: [{ type: "x" }] })).status, 400, "no id");
+  const huge = Array.from({ length: 100_000 }, (_, i) => [i, i]); // ~1.4 MB
+  assert.equal((await call("PUT", `/meetings/${roomCode}/whiteboard`, { participantId, elements: [{ id: "h", type: "freedraw", points: huge }] })).status, 413);
+  assert.equal((await call("POST", `/meetings/${roomCode}/chat`, { participantId, text: "x".repeat(200_000) })).status, 413, "other routes keep 100 KB");
+});

@@ -71,6 +71,12 @@ export const createPollBody = z.object({
 });
 export const voteBody = z.object({ participantId: z.string().min(1).max(40), option: z.number().int().min(0).max(5) });
 
+export const whiteboardBody = z.object({
+  participantId: z.string().min(1).max(40),
+  // Excalidraw elements: objects with a string id; anything else is refused
+  elements: z.array(z.looseObject({ id: z.string().min(1).max(100), type: z.string().max(40) })).max(5000),
+});
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

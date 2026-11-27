@@ -52,6 +52,7 @@ model Meeting {
   notes        Notes?
   recordings   Recording[]
   polls        Poll[]
+  whiteboard   Whiteboard?
 
   @@index([seriesId])
   @@index([teamId])
@@ -308,4 +309,12 @@ model PollVote {
   votedAt       DateTime    @updatedAt
 
   @@id([pollId, participantId])
+}
+
+// Shared whiteboard (Excalidraw elements). Own table so meeting lookups never load the drawing.
+model Whiteboard {
+  meetingId String   @id
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  elements  Json     // Excalidraw elements, incl. deleted ones (needed to merge edits)
+  updatedAt DateTime @updatedAt
 }

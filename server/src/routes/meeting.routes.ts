@@ -25,6 +25,7 @@ import {
   pollParams,
   createPollBody,
   voteBody,
+  whiteboardBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -78,6 +79,9 @@ meetingRoutes.get("/:roomCode/polls", limit(120), validate({ params: roomCodePar
 meetingRoutes.post("/:roomCode/polls", limit(20), validate({ params: roomCodeParams, body: createPollBody }), meeting.createPoll);
 meetingRoutes.post("/:roomCode/polls/:pollId/vote", limit(60), validate({ params: pollParams, body: voteBody }), meeting.vote);
 meetingRoutes.post("/:roomCode/polls/:pollId/close", limit(20), validate({ params: pollParams, body: hostBody }), meeting.closePoll);
+meetingRoutes.get("/:roomCode/whiteboard", limit(60), validate({ params: roomCodeParams }), meeting.getWhiteboard);
+// saved a few seconds after drawing stops, by whoever drew
+meetingRoutes.put("/:roomCode/whiteboard", limit(60), validate({ params: roomCodeParams, body: whiteboardBody }), meeting.saveWhiteboard);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

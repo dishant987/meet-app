@@ -39,6 +39,8 @@ app.use(
 app.use(helmet());
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
 app.use("/api/billing/webhook", billingWebhook); // raw body, before the JSON parser
+// Whiteboard drawings can be large; every other body stays small. (The second parser skips parsed bodies.)
+app.use("/api/meetings/:roomCode/whiteboard", express.json({ limit: "1mb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 app.use(loadUser);

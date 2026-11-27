@@ -23,6 +23,7 @@ import {
   RefreshCw,
   AlignLeft,
   BarChart3,
+  Presentation,
   PenLine,
   Users,
 } from "lucide-react";
@@ -117,6 +118,45 @@ function PollResults({ roomCode, headers }: { roomCode: string; headers: Record<
             );
           })}
         </ul>
+      </Section>
+    </div>
+  );
+}
+
+/** Picture of the meeting's whiteboard. The drawing library loads only when there is a drawing. */
+function WhiteboardPreview({ roomCode, headers }: { roomCode: string; headers: Record<string, string> }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let made: string | null = null;
+    (async () => {
+      const wb = await meetingsApi.whiteboard(roomCode, headers);
+      const live = (wb.elements as { isDeleted?: boolean }[]).filter((e) => !e.isDeleted);
+      if (live.length === 0) return;
+      const { exportToSvg, restoreElements } = await import("@excalidraw/excalidraw");
+      const svg = await exportToSvg({
+        elements: restoreElements(live as never, null),
+        appState: { exportBackground: true, viewBackgroundColor: "#ffffff" },
+        files: null,
+        exportPadding: 24,
+      });
+      // shown through <img>, never as HTML in the page
+      made = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+      if (!cancelled) setUrl(made);
+    })().catch(() => {}); // no picture is fine; the rest of the notes still show
+    return () => {
+      cancelled = true;
+      if (made) URL.revokeObjectURL(made);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- headers come from localStorage; load once
+  }, [roomCode]);
+  if (!url) return null;
+  return (
+    <div className="mt-4">
+      <Section icon={<Presentation className="size-4" />} title="Whiteboard">
+        <a href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl border border-border bg-white">
+          <img src={url} alt="The meeting's whiteboard" className="mx-auto max-h-[480px] w-auto max-w-full" />
+        </a>
       </Section>
     </div>
   );
@@ -631,6 +671,7 @@ export function NotesPage() {
                   </p>
                 </StateCard>
                 <PollResults roomCode={roomCode} headers={headers} />
+                <WhiteboardPreview roomCode={roomCode} headers={headers} />
                 {data.chatCount > 0 && (
                   <section aria-label="Chat" className="mt-8">
                     <h2 className="mb-3 text-lg font-semibold">Chat · {data.chatCount}</h2>
@@ -657,6 +698,7 @@ export function NotesPage() {
               <>
                 <NotesView n={notes} onToggle={toggleAction} />
                 <PollResults roomCode={roomCode} headers={headers} />
+                <WhiteboardPreview roomCode={roomCode} headers={headers} />
                 <p className="mt-6 text-center text-xs text-muted-foreground">
                   Written by AI ({notes.provider ?? "unknown"}) from {data.lineCount} caption lines. AI can make mistakes — check
                   important details against the transcript.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Track, type Room } from "livekit-client";
 import { useLocalParticipant, useParticipantAttributes, useRoomContext, useTrackToggle } from "@livekit/components-react";
-import { BarChart3, Captions, Disc, Hand, Loader2, LogOut, Square, MessageCircle, Mic, MicOff, ScreenShare, SmilePlus, Users, Video, VideoOff } from "lucide-react";
+import { BarChart3, Captions, Presentation, Disc, Hand, Loader2, LogOut, Square, MessageCircle, Mic, MicOff, ScreenShare, SmilePlus, Users, Video, VideoOff } from "lucide-react";
 import { cn } from "cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -53,9 +53,11 @@ type Props = {
   waitingCount?: number;
   /** Open polls I haven't answered. */
   pollsBadge?: number;
+  boardOpen?: boolean;
+  onToggleBoard?: () => void;
 };
 
-export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, participantCount, onReact, captionsOn, onToggleCaptions, isHost, waitingCount = 0, pollsBadge = 0 }: Props) {
+export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, participantCount, onReact, captionsOn, onToggleCaptions, isHost, waitingCount = 0, pollsBadge = 0, boardOpen = false, onToggleBoard }: Props) {
   const room = useRoomContext();
   const hostKey = getHostKey(roomCode);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -186,6 +188,12 @@ export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, parti
             className="hidden sm:flex"
           >
             <ScreenShare />
+          </DockButton>
+        )}
+
+        {onToggleBoard && (
+          <DockButton label={boardOpen ? "Close whiteboard" : "Open whiteboard"} tone={boardOpen ? "on" : "default"} onClick={onToggleBoard} className="hidden sm:flex">
+            <Presentation />
           </DockButton>
         )}
 

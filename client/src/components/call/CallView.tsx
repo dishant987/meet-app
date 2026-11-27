@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ConnectionState, RoomEvent, Track, type LocalVideoTrack, type Participant } from "livekit-client";
 import {
   RoomAudioRenderer,
@@ -6,6 +6,7 @@ import {
   isTrackReference,
   useChat,
   useConnectionState,
+  useDataChannel,
   useLocalParticipant,
   useParticipants,
   useRoomContext,
@@ -22,6 +23,9 @@ import { SidePanel } from "./SidePanel";
 import { FloatingReactions, useReactions } from "./Reactions";
 import { useCaptions } from "./useCaptions";
 import { usePolls } from "./usePolls";
+import { WHITEBOARD_OPEN_TOPIC } from "./whiteboardTopics";
+
+const Whiteboard = lazy(() => import("./Whiteboard")); // large library: only when someone opens the board
 import { CaptionsOverlay, LanguagePicker, ShowInPicker } from "./CaptionsOverlay";
 import { stopRecording } from "@/lib/recorder";
 import { useHostControls, type HostControls } from "./useHostControls";
@@ -143,6 +147,19 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
   };
   const unread = panel === "chat" ? 0 : chatMessages.slice(readCount).filter((m) => !m.from?.isLocal).length;
   const polls = usePolls(roomCode, participantId, isHost, () => setPanelState("polls"));
+  const [boardOpen, setBoardOpen] = useState(false);
+  const boardOpenRef = useRef(boardOpen);
+  useEffect(() => {
+    boardOpenRef.current = boardOpen;
+  }, [boardOpen]);
+  useDataChannel(WHITEBOARD_OPEN_TOPIC, (msg) => {
+    if (!boardOpenRef.current)
+      toast(`${msg.from?.name || "Someone"} opened the whiteboard`, {
+        id: "wb-open",
+        duration: 15_000,
+        action: { label: "Open", onClick: () => setBoardOpen(true) },
+      });
+  });
 
   useRoomNotifications(panel === "chat", chatMessages);
 
@@ -166,7 +183,17 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
 
         <div className="relative flex min-h-0 flex-1 p-2 sm:p-3">
           <main className="relative min-h-0 min-w-0 flex-1" aria-label="Meeting">
-            {focus ? (
+            {boardOpen ? (
+              <Suspense
+                fallback={
+                  <div role="status" className="flex h-full items-center justify-center gap-2 text-sm text-ink-300">
+                    <Loader2 className="size-4 animate-spin" /> Opening the whiteboard…
+                  </div>
+                }
+              >
+                <Whiteboard roomCode={roomCode} participantId={participantId} onClose={() => setBoardOpen(false)} />
+              </Suspense>
+            ) : focus ? (
               <div className="flex h-full flex-col gap-3 md:flex-row">
                 <div className="min-h-0 flex-1">
                   <ParticipantTile trackRef={focus} pinned={pinned === keyOf(focus)} onTogglePin={pinToggle(focus)} />
@@ -232,6 +259,8 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
           participantCount={participants.length}
           waitingCount={host?.state?.waiting.length ?? 0}
           pollsBadge={panel === "polls" ? 0 : polls.unanswered}
+          boardOpen={boardOpen}
+          onToggleBoard={() => setBoardOpen((o) => !o)}
           onReact={react}
           captionsOn={captions.enabled}
           onToggleCaptions={captions.toggle}
