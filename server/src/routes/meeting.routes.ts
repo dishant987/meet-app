@@ -26,6 +26,7 @@ import {
   createPollBody,
   voteBody,
   whiteboardBody,
+  recapBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -82,6 +83,8 @@ meetingRoutes.post("/:roomCode/polls/:pollId/close", limit(20), validate({ param
 meetingRoutes.get("/:roomCode/whiteboard", limit(60), validate({ params: roomCodeParams }), meeting.getWhiteboard);
 // saved a few seconds after drawing stops, by whoever drew
 meetingRoutes.put("/:roomCode/whiteboard", limit(60), validate({ params: roomCodeParams, body: whiteboardBody }), meeting.saveWhiteboard);
+// AI recap in the call; answers are shared per meeting for 45 s, so this stays cheap
+meetingRoutes.post("/:roomCode/recap", limit(20), validate({ params: roomCodeParams, body: recapBody }), meeting.recap);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

@@ -77,6 +77,12 @@ export const whiteboardBody = z.object({
   elements: z.array(z.looseObject({ id: z.string().min(1).max(100), type: z.string().max(40) })).max(5000),
 });
 
+export const recapBody = z.object({
+  participantId: z.string().min(1).max(40),
+  mode: z.enum(["live", "catchup"]),
+  timeZone: z.string().max(60).optional(), // times in the answer match what the person sees
+});
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

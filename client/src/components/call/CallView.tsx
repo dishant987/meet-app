@@ -148,6 +148,31 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
   const unread = panel === "chat" ? 0 : chatMessages.slice(readCount).filter((m) => !m.from?.isLocal).length;
   const polls = usePolls(roomCode, participantId, isHost, () => setPanelState("polls"));
   const [boardOpen, setBoardOpen] = useState(false);
+  // Joined a meeting already in progress (others were here a moment after I connected)? Offer "Catch me up" once.
+  const [joinedLate, setJoinedLate] = useState(false);
+  const [autoCatchUp, setAutoCatchUp] = useState(false);
+  const othersRef = useRef(0);
+  useEffect(() => {
+    othersRef.current = participants.length - 1;
+  }, [participants.length]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (othersRef.current < 1) return;
+      setJoinedLate(true);
+      toast("This meeting started before you joined.", {
+        id: "catch-up",
+        duration: 12_000,
+        action: {
+          label: "Catch me up",
+          onClick: () => {
+            setAutoCatchUp(true);
+            setPanelState("ai");
+          },
+        },
+      });
+    }, 3000);
+    return () => clearTimeout(t);
+  }, []);
   const boardOpenRef = useRef(boardOpen);
   useEffect(() => {
     boardOpenRef.current = boardOpen;
@@ -245,6 +270,7 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
               chat={{ messages: chatMessages, send, isSending }}
               host={host}
               polls={polls}
+              recap={{ roomCode, participantId, joinedLate, startWithCatchUp: autoCatchUp }}
             />
           )}
         </div>

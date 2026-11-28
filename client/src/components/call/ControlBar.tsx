@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Track, type Room } from "livekit-client";
 import { useLocalParticipant, useParticipantAttributes, useRoomContext, useTrackToggle } from "@livekit/components-react";
-import { BarChart3, Captions, Presentation, Disc, Hand, Loader2, LogOut, Square, MessageCircle, Mic, MicOff, ScreenShare, SmilePlus, Users, Video, VideoOff } from "lucide-react";
+import { BarChart3, ScrollText, Captions, Presentation, Disc, Hand, Loader2, LogOut, Square, MessageCircle, Mic, MicOff, ScreenShare, SmilePlus, Users, Video, VideoOff } from "lucide-react";
 import { cn } from "cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -14,7 +14,7 @@ import { REACTION_EMOJIS } from "./Reactions";
 import { DockButton } from "./DockButton";
 import { BackgroundPicker } from "./BackgroundPicker";
 
-export type Panel = "people" | "chat" | "polls" | null;
+export type Panel = "people" | "chat" | "polls" | "ai" | null;
 
 // Module-level so it's stable between renders. NotAllowedError = the user cancelled the screen picker.
 const screenShareError = (e: Error) => {
@@ -300,6 +300,9 @@ export function ControlBar({ title, roomCode, panel, setPanel, unreadChat, parti
           }
         >
           <BarChart3 />
+        </DockButton>
+        <DockButton label="AI recap" tone={panel === "ai" ? "on" : "ghost"} aria-pressed={panel === "ai"} className="hidden sm:flex" onClick={() => togglePanel("ai")}>
+          <ScrollText />
         </DockButton>
       </div>
     </div>

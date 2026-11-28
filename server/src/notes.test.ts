@@ -244,3 +244,41 @@ test("whiteboard: participants save (bigger bodies allowed), members load, outsi
   assert.equal((await call("PUT", `/meetings/${roomCode}/whiteboard`, { participantId, elements: [{ id: "h", type: "freedraw", points: huge }] })).status, 413);
   assert.equal((await call("POST", `/meetings/${roomCode}/chat`, { participantId, text: "x".repeat(200_000) })).status, 413, "other routes keep 100 KB");
 });
+
+test("AI recap: live summary shared per meeting, catch-up covers only before you joined, guarded", async () => {
+  const LIVE = { summary: ["Planning the launch."], decisions: ["Launch on Thursday"], openQuestions: ["Who books the venue?"], todos: [{ task: "Send the press release", owner: "Asha" }] };
+  aiReply = (host) => chatAnswer(JSON.stringify(aiBodies.at(-1)?.includes("joined a meeting late") ? { points: ["They agreed to launch on Thursday."] } : LIVE));
+  const { roomCode: emptyRoom, participantId: emptyP } = await meetingWithSpeech([]);
+  assert.equal((await json(await call("POST", `/meetings/${emptyRoom}/recap`, { participantId: emptyP, mode: "live" }))).data.status, "EMPTY");
+
+  const { roomCode, hostKey, participantId } = await meetingWithSpeech(["We launch on Thursday", "Asha sends the press release"]);
+  const late = (await json(await call("POST", `/meetings/${roomCode}/token`, { name: "Ravi" }))).data.participantId;
+
+  const before = aiCalls.length;
+  const live = await json(await call("POST", `/meetings/${roomCode}/recap`, { participantId, mode: "live", timeZone: "Asia/Kolkata" }));
+  assert.equal(live.data.status, "READY");
+  assert.deepEqual(live.data.decisions, ["Launch on Thursday"]);
+  assert.deepEqual(live.data.todos, [{ task: "Send the press release", owner: "Asha" }]);
+  assert.match(aiBodies.at(-1)!, /\] Asha: We launch on Thursday/);
+  const again = await json(await call("POST", `/meetings/${roomCode}/recap`, { participantId: late, mode: "live", timeZone: "Asia/Kolkata" }));
+  assert.equal(again.data.updatedAt, live.data.updatedAt, "second person gets the shared summary");
+  assert.equal(aiCalls.length - before, 1);
+
+  const caught = await json(await call("POST", `/meetings/${roomCode}/recap`, { participantId: late, mode: "catchup" }));
+  assert.deepEqual(caught.data, { status: "READY", points: ["They agreed to launch on Thursday."] });
+  assert.match(aiBodies.at(-1)!, /We launch on Thursday/);
+  const fresh = await json(await call("POST", `/meetings/${roomCode}/recap`, { participantId, mode: "catchup" }));
+  assert.equal(fresh.data.status, "EMPTY", "nothing was said before the first person joined");
+
+  assert.equal((await call("POST", `/meetings/${roomCode}/recap`, { participantId: "nobody", mode: "live" })).status, 403);
+  assert.equal((await call("POST", `/meetings/${roomCode}/recap`, { participantId, mode: "other" })).status, 400);
+
+  aiReply = () => new Response("", { status: 400 });
+  const { roomCode: r2, participantId: p2 } = await meetingWithSpeech(["Hello there"]);
+  assert.equal((await call("POST", `/meetings/${r2}/recap`, { participantId: p2, mode: "live" })).status, 503);
+
+  aiReply = () => chatAnswer(JSON.stringify(NOTES));
+  await call("POST", `/meetings/${roomCode}/end`, { hostKey });
+  await waitForNotes(roomCode, { "x-host-key": hostKey });
+  assert.equal((await call("POST", `/meetings/${roomCode}/recap`, { participantId, mode: "live" })).status, 409);
+});

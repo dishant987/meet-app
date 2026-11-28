@@ -64,6 +64,11 @@ export type Meeting = {
   endedAt?: string | null;
 };
 export type ActionItem = { task: string; owner: string | null; dueDate: string | null; done?: boolean };
+/** AI recap of a call so far. EMPTY = nothing said yet (captions off). */
+export type LiveRecap =
+  | { status: "EMPTY" }
+  | { status: "READY"; summary: string[]; decisions: string[]; openQuestions: string[]; todos: { task: string; owner: string | null }[]; updatedAt: string };
+export type CatchUp = { status: "EMPTY" } | { status: "READY"; points: string[] };
 /** A poll in a meeting, with live counts. `myVote` = the option I picked (null = not voted). */
 export type Poll = {
   id: string;
@@ -249,6 +254,15 @@ export const meetingsApi = {
     api.get<{ data: { elements: unknown[]; updatedAt: string | null } }>(`/meetings/${roomCode}/whiteboard`, { headers }).then((r) => r.data.data),
   saveWhiteboard: (roomCode: string, participantId: string, elements: readonly unknown[]) =>
     api.put(`/meetings/${roomCode}/whiteboard`, { participantId, elements }, { timeout: 30_000 }),
+  /** AI recap in a call: "live" = the meeting so far, "catchup" = what was said before I joined. */
+  recap: <M extends "live" | "catchup">(roomCode: string, participantId: string, mode: M) =>
+    api
+      .post<{ data: M extends "live" ? LiveRecap : CatchUp }>(
+        `/meetings/${roomCode}/recap`,
+        { participantId, mode, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        { timeout: 30_000 },
+      )
+      .then((r) => r.data.data),
   /** Every action item from my meetings' notes (signed in). */
   actions: () => api.get<{ data: TrackedAction[] }>("/meetings/actions").then((r) => r.data.data),
   /** Tick / untick one action item; `task` makes sure it's still the same item. */

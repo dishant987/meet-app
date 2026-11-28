@@ -19,7 +19,7 @@ const reply = z.object({ answer: z.string().trim().min(1).max(4000) });
 const plain = (s: string) => s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/^#+\s*/gm, "");
 const parse = (text: string) => plain(reply.parse(JSON.parse(text)).answer);
 /** 10:42 in the asker's time zone (UTC if unknown). */
-function clock(timeZone?: string) {
+export function clock(timeZone?: string) {
   let f: Intl.DateTimeFormat;
   try {
     f = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: timeZone || "UTC" });

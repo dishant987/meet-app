@@ -6,6 +6,7 @@ import * as translateService from "../services/translate.service.js";
 import * as actionsService from "../services/actions.service.js";
 import * as pollService from "../services/poll.service.js";
 import * as whiteboardService from "../services/whiteboard.service.js";
+import * as recapService from "../services/recap.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -214,6 +215,13 @@ export async function getWhiteboard(req: Request<{ roomCode: string }>, res: Res
 
 export async function saveWhiteboard(req: Request<{ roomCode: string }>, res: Response) {
   res.json({ success: true, data: await whiteboardService.saveWhiteboard(req.params.roomCode, req.body.participantId, req.body.elements) });
+}
+
+export async function recap(req: Request<{ roomCode: string }>, res: Response) {
+  const { participantId, mode, timeZone } = req.body;
+  const data = mode === "catchup" ? await recapService.catchUp(req.params.roomCode, participantId, timeZone) : await recapService.liveSummary(req.params.roomCode, participantId, timeZone);
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data });
 }
 
 export async function search(req: Request, res: Response) {
