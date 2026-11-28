@@ -30,6 +30,7 @@ import {
   todoDetectBody,
   todoAddBody,
   todoParams,
+  followUpSendBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -93,6 +94,9 @@ meetingRoutes.post("/:roomCode/todos/detect", limit(30), validate({ params: room
 meetingRoutes.get("/:roomCode/todos", limit(120), validate({ params: roomCodeParams }), meeting.todos);
 meetingRoutes.post("/:roomCode/todos", limit(30), validate({ params: roomCodeParams, body: todoAddBody }), meeting.addTodo);
 meetingRoutes.delete("/:roomCode/todos/:todoId", limit(30), validate({ params: todoParams }), meeting.removeTodo);
+// the host's follow-up email after the meeting: AI draft, then send (same limit as emailing the notes)
+meetingRoutes.post("/:roomCode/follow-up/draft", limit(10, 15 * 60_000), validate({ params: roomCodeParams, body: hostBody }), meeting.followUpDraft);
+meetingRoutes.post("/:roomCode/follow-up/send", limit(3, 15 * 60_000), validate({ params: roomCodeParams, body: followUpSendBody }), meeting.followUpSend);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

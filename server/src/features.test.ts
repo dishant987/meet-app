@@ -280,3 +280,51 @@ test("action items: list from my meetings' notes, tick done (members only), host
   assert.equal((await host("PATCH", `/meetings/${roomCode}/actions/99`, { task: "x", done: true })).status, 400);
   assert.equal((await browser()("GET", "/meetings/actions")).status, 401);
 });
+
+test("follow-up email: host gets a draft (template if the AI fails), sends only to people from the meeting", async () => {
+  const host = await person("Mira");
+  const { roomCode } = await meetingWithTalk(host, "Launch sync");
+  const guest = await person("Kiran");
+  await guest("POST", `/meetings/${roomCode}/token`, { name: "Kiran" });
+  const meeting = await prisma.meeting.findUniqueOrThrow({ where: { roomCode } });
+  const invited = `invited${unique()}@example.com`;
+  await prisma.invite.create({ data: { meetingId: meeting.id, email: invited } });
+
+  assert.equal((await host("POST", `/meetings/${roomCode}/follow-up/draft`, {})).status, 409, "notes not ready yet");
+  await prisma.notes.create({
+    data: {
+      meetingId: meeting.id,
+      status: "READY",
+      title: "Launch sync",
+      summary: "We set the launch date.",
+      decisions: ["Launch on Thursday"],
+      actionItems: [{ task: "Write the release notes", owner: "Kiran", dueDate: "Wednesday" }],
+    },
+  });
+
+  assert.equal((await guest("POST", `/meetings/${roomCode}/follow-up/draft`, {})).status, 403, "host only");
+  const draft = (await host("POST", `/meetings/${roomCode}/follow-up/draft`, {})).body.data;
+  assert.equal(draft.ai, false, "the test AI returns nothing useful: template draft");
+  assert.equal(draft.subject, "Follow-up: Launch sync");
+  assert.match(draft.body, /Launch on Thursday/);
+  assert.match(draft.body, /Kiran: Write the release notes \(Wednesday\)/);
+  assert.deepEqual(draft.recipients.map((r: any) => [r.email, r.how]), [[guest.email, "joined"], [invited, "invited"]], "never the host");
+
+  const outsider = await host("POST", `/meetings/${roomCode}/follow-up/send`, { subject: "Hi", body: "Thanks all for coming", to: ["stranger@example.com"] });
+  assert.equal(outsider.status, 400);
+  const before = devOutbox.length;
+  const sent = await host("POST", `/meetings/${roomCode}/follow-up/send`, {
+    subject: "Follow-up: Launch sync",
+    body: "Hi all,\n\nThanks for joining. <script>alert(1)</script>\n\nMira",
+    to: [guest.email, invited.toUpperCase()],
+    includeNotes: true,
+  });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.body.data.sent, 2);
+  const mails = devOutbox.slice(before);
+  assert.deepEqual(mails.map((m) => m.to).sort(), [guest.email, invited].sort());
+  assert.equal(mails[0]!.replyTo, host.email, "replies go to the host");
+  assert.match(mails[0]!.text, /Thanks for joining[\s\S]*Meeting notes[\s\S]*Write the release notes/);
+  assert.doesNotMatch(mails[0]!.html, /<script>/, "the message is escaped");
+  assert.ok((await prisma.notes.findUniqueOrThrow({ where: { meetingId: meeting.id } })).emailedAt);
+});

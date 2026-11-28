@@ -64,6 +64,7 @@ export type Meeting = {
   endedAt?: string | null;
 };
 export type ActionItem = { task: string; owner: string | null; dueDate: string | null; done?: boolean };
+export type FollowUpDraft = { subject: string; body: string; ai: boolean; recipients: { email: string; name: string | null; how: "joined" | "invited" }[] };
 /** A to-do confirmed during a call. */
 export type MeetingTodo = { id: string; task: string; owner: string | null; due: string | null; addedBy: string; addedById: string; createdAt: string };
 export type TodoSuggestion = { task: string; owner: string | null; due: string | null };
@@ -180,8 +181,6 @@ export const meetingsApi = {
   end: (roomCode: string, hostKey?: string) => api.post(`/meetings/${roomCode}/end`, { hostKey }),
   notes: (roomCode: string, headers: Record<string, string>) =>
     api.get<{ data: NotesResponse }>(`/meetings/${roomCode}/notes`, { headers }).then((r) => r.data.data),
-  emailNotes: (roomCode: string, hostKey?: string) =>
-    api.post<{ data: { sent: number } }>(`/meetings/${roomCode}/notes/email`, { hostKey }).then((r) => r.data.data),
   regenerateNotes: (roomCode: string, hostKey?: string) => api.post(`/meetings/${roomCode}/notes/regenerate`, { hostKey }),
   updateNotes: (roomCode: string, hostKey: string | undefined, notes: NotesContent) =>
     api.patch<{ data: Notes }>(`/meetings/${roomCode}/notes`, { hostKey, notes }).then((r) => r.data.data),
@@ -265,6 +264,11 @@ export const meetingsApi = {
   addTodo: (roomCode: string, participantId: string, todo: TodoSuggestion) => api.post(`/meetings/${roomCode}/todos`, { participantId, ...todo }),
   removeTodo: (roomCode: string, participantId: string, id: string) =>
     api.delete(`/meetings/${roomCode}/todos/${id}`, { headers: { "x-participant-id": participantId } }),
+  /** Host: AI draft of the follow-up email (a plain template if the AI is down) and who can get it. */
+  followUpDraft: (roomCode: string, hostKey?: string) =>
+    api.post<{ data: FollowUpDraft }>(`/meetings/${roomCode}/follow-up/draft`, { hostKey }, { headers: hostHeaders(hostKey), timeout: 30_000 }).then((r) => r.data.data),
+  followUpSend: (roomCode: string, hostKey: string | undefined, mail: { subject: string; body: string; to: string[]; includeNotes: boolean }) =>
+    api.post<{ data: { sent: number } }>(`/meetings/${roomCode}/follow-up/send`, { hostKey, ...mail }, { headers: hostHeaders(hostKey), timeout: 60_000 }).then((r) => r.data.data),
   /** AI recap in a call: "live" = the meeting so far, "catchup" = what was said before I joined. */
   recap: <M extends "live" | "catchup">(roomCode: string, participantId: string, mode: M) =>
     api

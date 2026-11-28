@@ -8,6 +8,7 @@ import * as pollService from "../services/poll.service.js";
 import * as whiteboardService from "../services/whiteboard.service.js";
 import * as recapService from "../services/recap.service.js";
 import * as todoService from "../services/todo.service.js";
+import * as followUpService from "../services/followup.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -241,6 +242,16 @@ export async function addTodo(req: Request<{ roomCode: string }>, res: Response)
 
 export async function removeTodo(req: Request<{ roomCode: string; todoId: string }>, res: Response) {
   res.json({ success: true, data: await todoService.remove(req.params.roomCode, req.params.todoId, access(req)) });
+}
+
+export async function followUpDraft(req: Request<{ roomCode: string }>, res: Response) {
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data: await followUpService.draft(req.params.roomCode, access(req)) });
+}
+
+export async function followUpSend(req: Request<{ roomCode: string }>, res: Response) {
+  const { hostKey: _k, ...input } = req.body;
+  res.json({ success: true, data: await followUpService.send(req.params.roomCode, access(req), input) });
 }
 
 export async function search(req: Request, res: Response) {

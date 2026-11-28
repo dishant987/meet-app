@@ -14,7 +14,6 @@ import {
   FileText,
   Gavel,
   ListChecks,
-  Loader2,
   MessageSquareOff,
   MicOff,
   Pencil,
@@ -40,6 +39,7 @@ import { useAuth } from "@/lib/auth";
 import { NotesEditor } from "@/components/notes/NotesEditor";
 import { Recordings } from "@/components/notes/Recordings";
 import { DoneCheckbox } from "@/components/notes/DoneCheckbox";
+import { FollowUpDialog } from "@/components/notes/FollowUpDialog";
 
 const fmtTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -447,20 +447,8 @@ export function NotesPage() {
     return () => clearInterval(t);
   }, [waiting, error, load]);
 
-  // Host: email the (possibly edited) notes to everyone who joined while signed in.
-  const [emailing, setEmailing] = useState(false);
-  async function emailAttendees() {
-    setEmailing(true);
-    try {
-      const { sent } = await meetingsApi.emailNotes(roomCode, hostKey);
-      toast.success(sent ? `Notes emailed to ${sent} ${sent === 1 ? "person" : "people"}` : "Nobody to email: only people who joined while signed in get notes by email.");
-      await load();
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setEmailing(false);
-    }
-  }
+  // Host: follow-up email (AI draft + the notes) to people from the meeting.
+  const [followUpOpen, setFollowUpOpen] = useState(false);
 
   async function regenerate() {
     try {
@@ -619,14 +607,14 @@ export function NotesPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={emailAttendees}
-                      disabled={emailing}
+                      onClick={() => setFollowUpOpen(true)}
                       className={actionBtn}
-                      aria-label="Email the notes to attendees"
+                      aria-label="Send a follow-up email"
                       title={notes?.emailedAt ? `Last emailed ${new Date(notes.emailedAt).toLocaleString()}` : "Not emailed yet"}
                     >
-                      {emailing ? <Loader2 className="animate-spin" /> : <Mail />} <span className="hidden sm:inline">Email</span>
+                      <Mail /> <span className="hidden sm:inline">Follow-up</span>
                     </button>
+                    <FollowUpDialog roomCode={roomCode} hostKey={hostKey} open={followUpOpen} onClose={() => setFollowUpOpen(false)} onSent={() => void load()} />
                     <button
                       type="button"
                       onClick={() => confirm("Write the notes again from the transcript? Your edits will be replaced.") && regenerate()}

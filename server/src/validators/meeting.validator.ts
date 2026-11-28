@@ -92,6 +92,14 @@ export const todoAddBody = z.object({
 });
 export const todoParams = roomCodeParams.extend({ todoId: z.string().min(1).max(40) });
 
+export const followUpSendBody = z.object({
+  hostKey: z.string().max(100).optional(),
+  subject: z.string().trim().min(3, "Write a subject").max(150),
+  body: z.string().trim().min(10, "Write a message").max(5000),
+  to: z.array(z.email().max(254)).min(1, "Pick at least one person").max(100),
+  includeNotes: z.boolean().default(true),
+});
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

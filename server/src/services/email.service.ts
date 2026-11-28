@@ -118,21 +118,16 @@ type NotesForEmail = {
   actionItems: { task: string; owner: string | null; dueDate: string | null }[];
 };
 
-export function notesEmail(meetingTitle: string, dateLine: string, n: NotesForEmail, link: string): Omit<Email, "to"> {
-  const title = n.title || meetingTitle;
+/** Summary, action items, decisions and the link: the inside of the notes email (also under a follow-up). */
+function notesParts(dateLine: string, n: NotesForEmail, link: string) {
   const items = n.actionItems
     .map((a) => `<li style="margin-bottom:6px">${esc(a.task)}${a.owner ? ` &mdash; <b>${esc(a.owner)}</b>` : ""}${a.dueDate ? ` <span style="color:#5b5d68">(${esc(a.dueDate)})</span>` : ""}</li>`)
     .join("");
   const decisions = n.decisions.map((d) => `<li style="margin-bottom:6px">${esc(d)}</li>`).join("");
   const section = (h: string, inner: string) => (inner ? `<h2 style="font-size:15px;margin:20px 0 8px">${h}</h2><ul style="padding-left:20px;margin:0">${inner}</ul>` : "");
   return {
-    subject: `Notes: ${title}`,
-    html: layout(
-      title,
-      `<p style="color:#5b5d68;margin-top:0">${esc(dateLine)}</p><p style="font-size:16px;line-height:1.5">${esc(n.summary)}</p>${section("Action items", items)}${section("Decisions", decisions)}${button(link, "Open full notes & recording")}`,
-    ),
+    html: `<p style="color:#5b5d68;margin-top:0">${esc(dateLine)}</p><p style="font-size:16px;line-height:1.5">${esc(n.summary)}</p>${section("Action items", items)}${section("Decisions", decisions)}${button(link, "Open full notes & recording")}`,
     text: [
-      title,
       dateLine,
       "",
       n.summary,
@@ -140,6 +135,38 @@ export function notesEmail(meetingTitle: string, dateLine: string, n: NotesForEm
       n.decisions.length ? "\nDecisions:\n" + n.decisions.map((d) => `- ${d}`).join("\n") : "",
       `\nFull notes: ${link}`,
     ].join("\n"),
+  };
+}
+
+export function notesEmail(meetingTitle: string, dateLine: string, n: NotesForEmail, link: string): Omit<Email, "to"> {
+  const title = n.title || meetingTitle;
+  const parts = notesParts(dateLine, n, link);
+  return { subject: `Notes: ${title}`, html: layout(title, parts.html), text: `${title}\n${parts.text}` };
+}
+
+/**
+ * The host's follow-up after a meeting: their own words (plain text, kept as written: blank line = new paragraph)
+ * and, if they want, the notes underneath. Replies go to the host.
+ */
+export function followUpEmail(
+  hostName: string,
+  subject: string,
+  message: string,
+  notes: { dateLine: string; content: NotesForEmail; link: string } | null,
+): Omit<Email, "to"> {
+  const paragraphs = message
+    .split(/\n\s*\n/)
+    .map((p) => `<p style="font-size:15px;line-height:1.55;margin:0 0 14px">${esc(p.trim()).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  const parts = notes ? notesParts(notes.dateLine, notes.content, notes.link) : null;
+  return {
+    subject,
+    html: layout(
+      subject,
+      paragraphs + (parts ? `<hr style="border:none;border-top:1px solid #e4e4e7;margin:24px 0"><h2 style="font-size:17px;margin:0 0 8px">Meeting notes</h2>${parts.html}` : ""),
+      `${hostName} sent this after a MeetApp meeting. Reply to this email to answer them.`,
+    ),
+    text: message + (parts ? `\n\n---\nMeeting notes\n${parts.text}` : ""),
   };
 }
 
