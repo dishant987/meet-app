@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { Track, type Participant } from "livekit-client";
 import {
   useIsMuted,
@@ -469,12 +469,7 @@ type Props = {
   /** Present only for the host. */
   host?: HostControls | null;
   polls: PollsState;
-  recap: {
-    roomCode: string;
-    participantId: string;
-    joinedLate: boolean;
-    startWithCatchUp: boolean;
-  };
+  recap: ComponentProps<typeof RecapPanel>;
 };
 
 /** One floating card with People / Chat tabs. Desktop: right side. Phone: covers the video area. */

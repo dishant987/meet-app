@@ -27,6 +27,9 @@ import {
   voteBody,
   whiteboardBody,
   recapBody,
+  todoDetectBody,
+  todoAddBody,
+  todoParams,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -85,6 +88,11 @@ meetingRoutes.get("/:roomCode/whiteboard", limit(60), validate({ params: roomCod
 meetingRoutes.put("/:roomCode/whiteboard", limit(60), validate({ params: roomCodeParams, body: whiteboardBody }), meeting.saveWhiteboard);
 // AI recap in the call; answers are shared per meeting for 45 s, so this stays cheap
 meetingRoutes.post("/:roomCode/recap", limit(20), validate({ params: roomCodeParams, body: recapBody }), meeting.recap);
+// to-dos during the call; detect is called only for sentences that sound like a commitment
+meetingRoutes.post("/:roomCode/todos/detect", limit(30), validate({ params: roomCodeParams, body: todoDetectBody }), meeting.detectTodo);
+meetingRoutes.get("/:roomCode/todos", limit(120), validate({ params: roomCodeParams }), meeting.todos);
+meetingRoutes.post("/:roomCode/todos", limit(30), validate({ params: roomCodeParams, body: todoAddBody }), meeting.addTodo);
+meetingRoutes.delete("/:roomCode/todos/:todoId", limit(30), validate({ params: todoParams }), meeting.removeTodo);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

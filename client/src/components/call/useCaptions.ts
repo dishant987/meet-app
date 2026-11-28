@@ -79,7 +79,7 @@ function useTranscriptSaver(roomCode: string, participantId: string) {
  * - Speech is transcribed while anyone in the call has captions on (participant attribute `captions=on`).
  * - Words are shared live with everyone; finished lines are saved for the meeting notes.
  */
-export function useCaptions(roomCode: string, participantId: string) {
+export function useCaptions(roomCode: string, participantId: string, onMyLine?: (text: string) => void) {
   const room = useRoomContext();
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
   const participants = useParticipants();
@@ -90,6 +90,10 @@ export function useCaptions(roomCode: string, participantId: string) {
   const supported = getSpeechRecognition() !== null;
   // participantId comes from our server at join time; localParticipant.identity is empty until connected.
   const addLine = useTranscriptSaver(roomCode, participantId);
+  const onMyLineRef = useRef(onMyLine);
+  useEffect(() => {
+    onMyLineRef.current = onMyLine;
+  }, [onMyLine]);
 
   const anyoneWatching = participants.some((p) => p.attributes?.captions === "on");
   const shouldTranscribe = supported && anyoneWatching && isMicrophoneEnabled;
@@ -179,6 +183,7 @@ export function useCaptions(roomCode: string, participantId: string) {
             upsert(me.identity, me.name, text, true, lang);
             share(text, true);
             addLineRef.current({ text, spokenAt: new Date().toISOString() });
+            onMyLineRef.current?.(text);
             segment++;
           } else interim += (interim ? " " : "") + text;
         }

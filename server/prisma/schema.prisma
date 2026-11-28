@@ -53,6 +53,7 @@ model Meeting {
   recordings   Recording[]
   polls        Poll[]
   whiteboard   Whiteboard?
+  todos        MeetingTodo[]
 
   @@index([seriesId])
   @@index([teamId])
@@ -317,4 +318,19 @@ model Whiteboard {
   meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   elements  Json     // Excalidraw elements, incl. deleted ones (needed to merge edits)
   updatedAt DateTime @updatedAt
+}
+
+// To-dos confirmed during the call ("Add to-do?" card or the AI tab). Always end up in the notes' action items.
+model MeetingTodo {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  task      String
+  owner     String?
+  due       String?  // as said: "Friday", "end of month"
+  addedById String   // participant id; they (or the host) can remove it
+  addedBy   String   // name, for display
+  createdAt DateTime @default(now())
+
+  @@index([meetingId])
 }

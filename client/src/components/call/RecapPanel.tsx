@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useDataChannel } from "@livekit/components-react";
 import {
   CircleHelp,
   ListChecks,
@@ -7,13 +8,33 @@ import {
   ScrollText,
   History,
   Check,
+  Plus,
+  X,
 } from "lucide-react";
 import {
   errorMessage,
   meetingsApi,
   type CatchUp,
   type LiveRecap,
+  type MeetingTodo,
+  type TodoSuggestion,
 } from "@/lib/api";
+import { TODOS_TOPIC } from "./useTodoSuggestions";
+
+// same rule as the server's sameTask: ignore case, punctuation, "the/a" and a trailing due ("by Wednesday")
+const norm = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]/gu, "")
+    .replace(/\b(by|before|until|till|tomorrow|today|tonight)\b.*$/, "")
+    .replace(/\b(the|a|an)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+const same = (a: string, b: string) => {
+  const x = norm(a);
+  const y = norm(b);
+  return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x));
+};
 
 const REFRESH_MS = 60_000; // while the tab is open
 
@@ -66,12 +87,14 @@ export function RecapPanel({
   participantId,
   joinedLate,
   startWithCatchUp,
+  addTodo,
 }: {
   roomCode: string;
   participantId: string;
   /** others were already talking when I joined: only then is "Catch me up" shown */
   joinedLate: boolean;
   startWithCatchUp?: boolean;
+  addTodo: (todo: TodoSuggestion) => Promise<void>;
 }) {
   const [live, setLive] = useState<LiveRecap | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,6 +103,23 @@ export function RecapPanel({
   const [catching, setCatching] = useState(false);
   const [catchError, setCatchError] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const [todos, setTodos] = useState<MeetingTodo[]>([]);
+
+  // confirmed to-dos: load now, and again whenever someone in the call changes them
+  const loadTodos = useCallback(() => {
+    meetingsApi.todos(roomCode, participantId).then(setTodos, () => {});
+  }, [roomCode, participantId]);
+  const { send: tellOthers } = useDataChannel(TODOS_TOPIC, loadTodos);
+  useEffect(() => {
+    loadTodos();
+    addEventListener("meetapp:todos", loadTodos);
+    return () => removeEventListener("meetapp:todos", loadTodos);
+  }, [loadTodos]);
+  const remove = (id: string) =>
+    meetingsApi.removeTodo(roomCode, participantId, id).then(() => {
+      setTodos((all) => all.filter((t) => t.id !== id));
+      tellOthers(new TextEncoder().encode("{}"), { reliable: true }).catch(() => {});
+    }, () => {});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -178,6 +218,36 @@ export function RecapPanel({
         </div>
       )}
 
+      {/* to-dos people confirmed in this call (everyone sees them; they go into the notes) */}
+      {todos.length > 0 && (
+        <section className="rounded-2xl bg-ink-950 p-3">
+          <h2 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-brand uppercase">
+            <ListChecks className="size-3.5" aria-hidden /> To-dos · {todos.length}
+          </h2>
+          <ul className="space-y-2 text-sm">
+            {todos.map((t) => (
+              <li key={t.id} className="flex items-start gap-2">
+                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-md border border-white/20" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  {t.task}
+                  {(t.owner || t.due) && <span className="block text-xs text-ink-300">{[t.owner, t.due].filter(Boolean).join(" · ")}</span>}
+                </span>
+                {t.addedById === participantId && (
+                  <button
+                    type="button"
+                    onClick={() => void remove(t.id)}
+                    aria-label={`Remove to-do: ${t.task}`}
+                    className="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-white/[0.06] hover:text-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* recap so far */}
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold">
@@ -242,13 +312,33 @@ export function RecapPanel({
               items={live.openQuestions}
               icon={<CircleHelp className="size-3.5" aria-hidden />}
             />
-            <List
-              title="To-dos heard"
-              items={live.todos.map((t) =>
-                t.owner ? `${t.task} (${t.owner})` : t.task,
-              )}
-              icon={<ListChecks className="size-3.5" aria-hidden />}
-            />
+            {/* heard by the AI but not confirmed yet: one tap adds them */}
+            {live.todos.some((h) => !todos.some((t) => same(t.task, h.task))) && (
+              <section>
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-ink-300 uppercase">
+                  <ListChecks className="size-3.5" aria-hidden />
+                  To-dos heard
+                </h3>
+                <ul className="space-y-1.5 text-sm">
+                  {live.todos
+                    .filter((h) => !todos.some((t) => same(t.task, h.task)))
+                    .map((h, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-2 size-1 shrink-0 rounded-full bg-brand" aria-hidden />
+                        <span className="min-w-0 flex-1">{h.owner ? `${h.task} (${h.owner})` : h.task}</span>
+                        <button
+                          type="button"
+                          onClick={() => void addTodo({ task: h.task, owner: h.owner, due: null })}
+                          aria-label={`Add to-do: ${h.task}`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-brand hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+                        >
+                          <Plus className="size-3" aria-hidden /> Add
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </section>
+            )}
             <p className="text-[11px] text-ink-500">
               Written by AI from the captions so far. The full notes come after
               the meeting.

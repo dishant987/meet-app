@@ -83,6 +83,15 @@ export const recapBody = z.object({
   timeZone: z.string().max(60).optional(), // times in the answer match what the person sees
 });
 
+export const todoDetectBody = z.object({ participantId: z.string().min(1).max(40), text: z.string().trim().min(8).max(500) });
+export const todoAddBody = z.object({
+  participantId: z.string().min(1).max(40),
+  task: z.string().trim().min(3).max(200),
+  owner: z.string().trim().max(80).nullish(),
+  due: z.string().trim().max(60).nullish(),
+});
+export const todoParams = roomCodeParams.extend({ todoId: z.string().min(1).max(40) });
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

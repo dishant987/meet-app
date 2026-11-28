@@ -7,6 +7,7 @@ import * as actionsService from "../services/actions.service.js";
 import * as pollService from "../services/poll.service.js";
 import * as whiteboardService from "../services/whiteboard.service.js";
 import * as recapService from "../services/recap.service.js";
+import * as todoService from "../services/todo.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -222,6 +223,24 @@ export async function recap(req: Request<{ roomCode: string }>, res: Response) {
   const data = mode === "catchup" ? await recapService.catchUp(req.params.roomCode, participantId, timeZone) : await recapService.liveSummary(req.params.roomCode, participantId, timeZone);
   res.set("cache-control", "no-store");
   res.json({ success: true, data });
+}
+
+export async function detectTodo(req: Request<{ roomCode: string }>, res: Response) {
+  res.json({ success: true, data: await todoService.detect(req.params.roomCode, req.body.participantId, req.body.text) });
+}
+
+export async function todos(req: Request<{ roomCode: string }>, res: Response) {
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data: await todoService.list(req.params.roomCode, access(req)) });
+}
+
+export async function addTodo(req: Request<{ roomCode: string }>, res: Response) {
+  const { participantId, ...todo } = req.body;
+  res.status(201).json({ success: true, data: await todoService.add(req.params.roomCode, participantId, todo) });
+}
+
+export async function removeTodo(req: Request<{ roomCode: string; todoId: string }>, res: Response) {
+  res.json({ success: true, data: await todoService.remove(req.params.roomCode, req.params.todoId, access(req)) });
 }
 
 export async function search(req: Request, res: Response) {

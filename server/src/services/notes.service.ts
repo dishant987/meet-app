@@ -7,6 +7,7 @@ import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import { notesEmail, sendEmails } from "./email.service.js";
 import { pollLines } from "./poll.service.js";
+import { mergeIntoActionItems, todoLines } from "./todo.service.js";
 
 // What we ask the AI for, and what we store. Lenient: missing lists become [].
 const str = z.string().trim();
@@ -66,10 +67,11 @@ export function parseNotes(text: string): NotesContent {
 const hhmm = (d: Date) => d.toISOString().slice(11, 16);
 
 async function generate(meetingId: string) {
-  const [meeting, lines, polls] = await Promise.all([
+  const [meeting, lines, polls, todos] = await Promise.all([
     prisma.meeting.findUniqueOrThrow({ where: { id: meetingId }, select: { title: true, startedAt: true, createdAt: true } }),
     prisma.transcript.findMany({ where: { meetingId }, orderBy: { spokenAt: "asc" }, select: { speakerName: true, text: true, spokenAt: true } }),
     pollLines(meetingId),
+    todoLines(meetingId),
   ]);
   if (lines.length === 0) {
     await prisma.notes.update({ where: { meetingId }, data: { status: "EMPTY", error: null } });
@@ -78,7 +80,7 @@ async function generate(meetingId: string) {
 
   const speakers = [...new Set(lines.map((l) => l.speakerName))];
   const transcript = lines.map((l) => `[${hhmm(l.spokenAt)}] ${l.speakerName}: ${l.text}`).join("\n");
-  const user = `Meeting: ${meeting.title}\nDate: ${(meeting.startedAt ?? meeting.createdAt).toDateString()}\nSpeakers: ${speakers.join(", ")}${polls.length ? `\n\nPolls taken in the meeting:\n${polls.join("\n")}` : ""}\n\nTranscript (UTC times):\n${transcript}`;
+  const user = `Meeting: ${meeting.title}\nDate: ${(meeting.startedAt ?? meeting.createdAt).toDateString()}\nSpeakers: ${speakers.join(", ")}${polls.length ? `\n\nPolls taken in the meeting:\n${polls.join("\n")}` : ""}${todos.length ? `\n\nTo-dos people confirmed during the meeting (include all of them in actionItems):\n${todos.join("\n")}` : ""}\n\nTranscript (UTC times):\n${transcript}`;
 
   const { provider, result } = await askAI(
     [
@@ -89,7 +91,8 @@ async function generate(meetingId: string) {
   );
   await prisma.notes.update({
     where: { meetingId },
-    data: { ...result, status: "READY", provider, error: null, edited: false },
+    // confirmed to-dos are never lost, even if the AI left one out
+    data: { ...result, actionItems: await mergeIntoActionItems(meetingId, result.actionItems), status: "READY", provider, error: null, edited: false },
   });
   logger.info({ meetingId, provider, lines: lines.length }, "Meeting notes ready");
   // First time ready → email them. A failed email must not turn ready notes into "failed".

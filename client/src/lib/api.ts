@@ -64,6 +64,9 @@ export type Meeting = {
   endedAt?: string | null;
 };
 export type ActionItem = { task: string; owner: string | null; dueDate: string | null; done?: boolean };
+/** A to-do confirmed during a call. */
+export type MeetingTodo = { id: string; task: string; owner: string | null; due: string | null; addedBy: string; addedById: string; createdAt: string };
+export type TodoSuggestion = { task: string; owner: string | null; due: string | null };
 /** AI recap of a call so far. EMPTY = nothing said yet (captions off). */
 export type LiveRecap =
   | { status: "EMPTY" }
@@ -254,6 +257,14 @@ export const meetingsApi = {
     api.get<{ data: { elements: unknown[]; updatedAt: string | null } }>(`/meetings/${roomCode}/whiteboard`, { headers }).then((r) => r.data.data),
   saveWhiteboard: (roomCode: string, participantId: string, elements: readonly unknown[]) =>
     api.put(`/meetings/${roomCode}/whiteboard`, { participantId, elements }, { timeout: 30_000 }),
+  /** Does this sentence (said by me) contain a task? null = no suggestion. */
+  detectTodo: (roomCode: string, participantId: string, text: string) =>
+    api.post<{ data: { todo: TodoSuggestion | null } }>(`/meetings/${roomCode}/todos/detect`, { participantId, text }).then((r) => r.data.data.todo),
+  todos: (roomCode: string, participantId: string) =>
+    api.get<{ data: MeetingTodo[] }>(`/meetings/${roomCode}/todos`, { headers: { "x-participant-id": participantId } }).then((r) => r.data.data),
+  addTodo: (roomCode: string, participantId: string, todo: TodoSuggestion) => api.post(`/meetings/${roomCode}/todos`, { participantId, ...todo }),
+  removeTodo: (roomCode: string, participantId: string, id: string) =>
+    api.delete(`/meetings/${roomCode}/todos/${id}`, { headers: { "x-participant-id": participantId } }),
   /** AI recap in a call: "live" = the meeting so far, "catchup" = what was said before I joined. */
   recap: <M extends "live" | "catchup">(roomCode: string, participantId: string, mode: M) =>
     api

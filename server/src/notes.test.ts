@@ -282,3 +282,44 @@ test("AI recap: live summary shared per meeting, catch-up covers only before you
   await waitForNotes(roomCode, { "x-host-key": hostKey });
   assert.equal((await call("POST", `/meetings/${roomCode}/recap`, { participantId, mode: "live" })).status, 409);
 });
+
+test("to-dos in calls: detect a commitment, add once, only adder or host removes, always reach the notes", async () => {
+  const { roomCode, hostKey, participantId } = await meetingWithSpeech(["Aman, can you write the release notes by Wednesday?"]);
+  const aman = (await json(await call("POST", `/meetings/${roomCode}/token`, { name: "Aman" }))).data.participantId;
+
+  aiReply = () => chatAnswer(JSON.stringify({ todo: { task: "Write the release notes", owner: "Aman", due: "Wednesday" } }));
+  const found = await json(await call("POST", `/meetings/${roomCode}/todos/detect`, { participantId, text: "Aman, can you write the release notes by Wednesday?" }));
+  assert.deepEqual(found.data.todo, { task: "Write the release notes", owner: "Aman", due: "Wednesday" });
+  aiReply = () => chatAnswer(JSON.stringify({ todo: null }));
+  assert.equal((await json(await call("POST", `/meetings/${roomCode}/todos/detect`, { participantId, text: "I think the design looks nice" }))).data.todo, null);
+  aiReply = () => new Response("", { status: 500 });
+  assert.equal((await json(await call("POST", `/meetings/${roomCode}/todos/detect`, { participantId, text: "I'll book the venue tomorrow" }))).data.todo, null, "AI down: no suggestion, no error");
+
+  const added = await json(await call("POST", `/meetings/${roomCode}/todos`, { participantId, task: "Write the release notes", owner: "Aman", due: "Wednesday" }));
+  const twice = await json(await call("POST", `/meetings/${roomCode}/todos`, { participantId: aman, task: "write the release notes" }));
+  assert.equal(twice.data.id, added.data.id, "same task stays one");
+  const other = await json(await call("POST", `/meetings/${roomCode}/todos`, { participantId: aman, task: "Book the venue" }));
+
+  const list = await json(await call("GET", `/meetings/${roomCode}/todos`, undefined, { "x-participant-id": aman }));
+  assert.deepEqual(list.data.map((t: any) => [t.task, t.owner, t.due, t.addedBy]), [["Write the release notes", "Aman", "Wednesday", "Asha"], ["Book the venue", null, null, "Aman"]]);
+  assert.equal((await call("GET", `/meetings/${roomCode}/todos`)).status, 403);
+  assert.equal((await call("POST", `/meetings/${roomCode}/todos`, { participantId: "nobody", task: "Sneak in" })).status, 403);
+
+  assert.equal((await call("DELETE", `/meetings/${roomCode}/todos/${added.data.id}`, undefined, { "x-participant-id": aman })).status, 403, "not the adder");
+  assert.equal((await call("DELETE", `/meetings/${roomCode}/todos/${other.data.id}`, undefined, { "x-participant-id": aman })).status, 200, "adder removes");
+  assert.equal((await call("POST", `/meetings/${roomCode}/todos`, { participantId: aman, task: "Book the venue" })).status, 201);
+
+  // the AI's notes leave out "Book the venue": it is added anyway; the release notes item isn't doubled
+  assert.equal((await call("POST", `/meetings/${roomCode}/todos`, { participantId, task: "Write release notes by Wednesday" })).status, 201);
+  aiReply = () => chatAnswer(JSON.stringify({ ...NOTES, actionItems: [{ task: "Write the release notes.", owner: "Aman", dueDate: null }] }));
+  aiBodies.length = 0;
+  await call("POST", `/meetings/${roomCode}/end`, { hostKey });
+  const notes = await waitForNotes(roomCode, { "x-host-key": hostKey });
+  // "Write release notes by Wednesday" is the same task: not doubled, and it fills in the missing due date
+  assert.deepEqual(notes.notes.actionItems.map((a: any) => [a.task, a.dueDate]), [["Write the release notes.", "Wednesday"], ["Book the venue", null]]);
+  const { sameTask } = await import("./services/todo.service.js");
+  assert.equal(sameTask("Finish invite API by Wednesday evening", "Finish the invite API"), true);
+  assert.equal(sameTask("Book the venue", "Book the flights"), false);
+  assert.ok(aiBodies.some((b) => b.includes("To-dos people confirmed during the meeting")));
+  assert.equal((await call("POST", `/meetings/${roomCode}/todos`, { participantId, task: "Too late" })).status, 409);
+});

@@ -23,6 +23,7 @@ import { SidePanel } from "./SidePanel";
 import { FloatingReactions, useReactions } from "./Reactions";
 import { useCaptions } from "./useCaptions";
 import { usePolls } from "./usePolls";
+import { useTodoSuggestions } from "./useTodoSuggestions";
 import { WHITEBOARD_OPEN_TOPIC } from "./whiteboardTopics";
 
 const Whiteboard = lazy(() => import("./Whiteboard")); // large library: only when someone opens the board
@@ -134,7 +135,8 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
     return sent;
   };
   const { floating, react } = useReactions();
-  const captions = useCaptions(roomCode, participantId);
+  const todos = useTodoSuggestions(roomCode, participantId);
+  const captions = useCaptions(roomCode, participantId, todos.onMyLine);
   const recording = participants.some((p) => p.attributes?.recording === "on");
   const [panel, setPanelState] = useState<Panel>(null);
   const [pinned, setPinned] = useState<string | null>(null);
@@ -270,7 +272,7 @@ function Call({ roomCode, title, participantId, isHost, host }: CallProps & { ho
               chat={{ messages: chatMessages, send, isSending }}
               host={host}
               polls={polls}
-              recap={{ roomCode, participantId, joinedLate, startWithCatchUp: autoCatchUp }}
+              recap={{ roomCode, participantId, joinedLate, startWithCatchUp: autoCatchUp, addTodo: todos.add }}
             />
           )}
         </div>
