@@ -25,13 +25,15 @@ import {
   Presentation,
   PenLine,
   Users,
+  Languages,
+  Loader2,
 } from "lucide-react";
 import { cn } from "cn";
 import { AskAI } from "@/components/notes/AskAI";
 import { Logo } from "@/components/Logo";
 import { UserMenu } from "@/components/UserMenu";
 import { Avatar } from "@/components/call/Avatar";
-import { ApiError, errorMessage, meetingsApi, type Poll, type NotesContent, type NotesResponse, type TranscriptRow, type ChatRow } from "@/lib/api";
+import { ApiError, errorMessage, meetingsApi, type Poll, type TranslatedNotes, type NotesContent, type NotesResponse, type TranscriptRow, type ChatRow } from "@/lib/api";
 import { accessHeaders, getHostKey } from "@/lib/meetingAccess";
 import { downloadTranscriptText, downloadTranscriptWord, downloadWord, toMarkdown, type NotesDoc, type TranscriptMeta } from "@/lib/notesExport";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -40,6 +42,16 @@ import { NotesEditor } from "@/components/notes/NotesEditor";
 import { Recordings } from "@/components/notes/Recordings";
 import { DoneCheckbox } from "@/components/notes/DoneCheckbox";
 import { FollowUpDialog } from "@/components/notes/FollowUpDialog";
+import { TRANSLATE_LANGUAGES } from "@/lib/speech";
+
+const READ_IN_KEY = "meetapp-notes-lang";
+const readStoredLang = () => {
+  try {
+    return localStorage.getItem(READ_IN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
 
 const fmtTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -450,6 +462,42 @@ export function NotesPage() {
   // Host: follow-up email (AI draft + the notes) to people from the meeting.
   const [followUpOpen, setFollowUpOpen] = useState(false);
 
+  // "Read in …": the notes' text in another language ("" = as written). Remembered on this device.
+  const [readIn, setReadInState] = useState(readStoredLang);
+  const [translated, setTranslated] = useState<{ lang: string; key: string; t: TranslatedNotes } | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const setReadIn = (lang: string) => {
+    setReadInState(lang);
+    try {
+      localStorage.setItem(READ_IN_KEY, lang);
+    } catch {
+      /* optional */
+    }
+  };
+  // the text that gets translated: ticking a to-do doesn't change it, so no new translation
+  const textKey =
+    data?.notes?.status === "READY"
+      ? JSON.stringify([data.notes.title, data.notes.summary, data.notes.keyPoints, data.notes.decisions, data.notes.openQuestions, data.notes.actionItems.map((a) => [a.task, a.dueDate])])
+      : "";
+  useEffect(() => {
+    if (!readIn || !textKey || (translated?.lang === readIn && translated.key === textKey)) return;
+    let cancelled = false;
+    setTranslating(true);
+    meetingsApi
+      .translateNotes(roomCode, readIn, headers)
+      .then((t) => !cancelled && setTranslated({ lang: readIn, key: textKey, t }))
+      .catch((e) => {
+        if (cancelled) return;
+        toast.error(errorMessage(e));
+        setReadIn(""); // back to the original rather than a half-translated page
+      })
+      .finally(() => !cancelled && setTranslating(false));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- headers come from localStorage; translated is the result
+  }, [readIn, textKey, roomCode]);
+
   async function regenerate() {
     try {
       await meetingsApi.regenerateNotes(roomCode, hostKey);
@@ -600,9 +648,30 @@ export function NotesPage() {
                     </button>
                   ))}
                 </div>
-                {data.isHost && tab === "notes" && (
+                {tab === "notes" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-sm focus-within:ring-2 focus-within:ring-brand">
+                    {translating ? <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden /> : <Languages className="size-4 text-muted-foreground" aria-hidden />}
+                    <span className="sr-only">Read the notes in</span>
+                    <select value={readIn} onChange={(e) => setReadIn(e.target.value)} className="bg-transparent focus:outline-none [&>option]:bg-card">
+                      <option value="">Original</option>
+                      {TRANSLATE_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          Read in {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                {data.isHost && (
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => setEditing(true)} className={actionBtn}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReadIn(""); // edit the notes as written, never a translation
+                        setEditing(true);
+                      }}
+                      className={actionBtn}
+                    >
                       <Pencil /> <span className="hidden sm:inline">Edit</span>
                     </button>
                     <button
@@ -624,6 +693,8 @@ export function NotesPage() {
                       <RefreshCw /> <span className="hidden sm:inline">Redo</span>
                     </button>
                   </div>
+                )}
+                </div>
                 )}
               </div>
             )}
@@ -684,7 +755,31 @@ export function NotesPage() {
               <NotesEditor initial={notes} onCancel={() => setEditing(false)} onSave={save} />
             ) : tab === "notes" ? (
               <>
-                <NotesView n={notes} onToggle={toggleAction} />
+                {readIn && translated?.lang === readIn && (
+                  <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                    <Languages className="size-4" aria-hidden /> Translated by AI into {TRANSLATE_LANGUAGES.find((l) => l.code === readIn)?.label}.
+                    <button type="button" onClick={() => setReadIn("")} className="font-medium text-foreground underline underline-offset-4">
+                      Show original
+                    </button>
+                  </p>
+                )}
+                <NotesView
+                  n={
+                    readIn && translated?.lang === readIn
+                      ? {
+                          ...notes,
+                          title: translated.t.title || notes.title,
+                          summary: translated.t.summary,
+                          keyPoints: translated.t.keyPoints,
+                          decisions: translated.t.decisions,
+                          openQuestions: translated.t.openQuestions,
+                          // same order as the original: ticks (done) and owners stay with their items
+                          actionItems: notes.actionItems.map((a, i) => ({ ...a, task: translated.t.tasks[i] ?? a.task, dueDate: translated.t.dues[i] ?? a.dueDate })),
+                        }
+                      : notes
+                  }
+                  onToggle={toggleAction}
+                />
                 <PollResults roomCode={roomCode} headers={headers} />
                 <WhiteboardPreview roomCode={roomCode} headers={headers} />
                 <p className="mt-6 text-center text-xs text-muted-foreground">

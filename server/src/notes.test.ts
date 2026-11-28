@@ -323,3 +323,33 @@ test("to-dos in calls: detect a commitment, add once, only adder or host removes
   assert.ok(aiBodies.some((b) => b.includes("To-dos people confirmed during the meeting")));
   assert.equal((await call("POST", `/meetings/${roomCode}/todos`, { participantId, task: "Too late" })).status, 409);
 });
+
+test("notes in another language: members only, same item count as the original, shared per language", async () => {
+  aiReply = () => chatAnswer(JSON.stringify(NOTES));
+  const { roomCode, hostKey, participantId } = await meetingWithSpeech(["We launch on 15 Nov"]);
+  await call("POST", `/meetings/${roomCode}/end`, { hostKey });
+  await waitForNotes(roomCode, { "x-host-key": hostKey });
+  const member = { "x-participant-id": participantId };
+
+  const HI = {
+    title: "लॉन्च योजना",
+    summary: "टीम लॉन्च की तारीख पर सहमत हुई।",
+    keyPoints: ["लॉन्च की तारीख"],
+    decisions: ["15 नवंबर को लॉन्च"],
+    openQuestions: [],
+    tasks: ["प्रेस रिलीज़ भेजें", "वेन्यू बुक करें"],
+    dues: ["शुक्रवार", null],
+  };
+  aiReply = () => chatAnswer(JSON.stringify(HI));
+  const before = aiCalls.length;
+  const t = await json(await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "hi" }, member));
+  assert.deepEqual(t.data, HI);
+  const again = await json(await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "hi" }, { "x-host-key": hostKey }));
+  assert.deepEqual(again.data, HI);
+  assert.equal(aiCalls.length - before, 1, "shared");
+
+  aiReply = () => chatAnswer(JSON.stringify({ ...HI, tasks: ["सिर्फ़ एक"] }));
+  assert.equal((await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "gu" }, member)).status, 503, "items must line up");
+  assert.equal((await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "hi" })).status, 403);
+  assert.equal((await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "xx" }, member)).status, 400);
+});

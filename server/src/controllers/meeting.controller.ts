@@ -10,6 +10,7 @@ import * as recapService from "../services/recap.service.js";
 import * as todoService from "../services/todo.service.js";
 import * as followUpService from "../services/followup.service.js";
 import * as askAllService from "../services/askall.service.js";
+import * as notesTranslateService from "../services/notesTranslate.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -257,6 +258,10 @@ export async function followUpSend(req: Request<{ roomCode: string }>, res: Resp
 
 export async function askAll(req: Request, res: Response) {
   res.json({ success: true, data: await askAllService.askAllMeetings(req.user!.id, req.body.question, req.body.timeZone) });
+}
+
+export async function translateNotes(req: Request<{ roomCode: string }>, res: Response) {
+  res.json({ success: true, data: await notesTranslateService.translateNotes(req.params.roomCode, access(req), req.body.to) });
 }
 
 export async function search(req: Request, res: Response) {

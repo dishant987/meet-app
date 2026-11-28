@@ -105,6 +105,10 @@ export const askAllBody = z.object({
   timeZone: z.string().max(60).optional(),
 });
 
+export const notesTranslateBody = z.object({
+  to: z.enum(Object.keys(TRANSLATE_LANGUAGES) as [TranslateLang, ...TranslateLang[]]),
+});
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),

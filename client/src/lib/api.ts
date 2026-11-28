@@ -65,6 +65,15 @@ export type Meeting = {
 };
 export type ActionItem = { task: string; owner: string | null; dueDate: string | null; done?: boolean };
 export type FollowUpDraft = { subject: string; body: string; ai: boolean; recipients: { email: string; name: string | null; how: "joined" | "invited" }[] };
+export type TranslatedNotes = {
+  title: string;
+  summary: string;
+  keyPoints: string[];
+  decisions: string[];
+  openQuestions: string[];
+  tasks: string[];
+  dues: (string | null)[];
+};
 /** A to-do confirmed during a call. */
 export type MeetingTodo = { id: string; task: string; owner: string | null; due: string | null; addedBy: string; addedById: string; createdAt: string };
 export type TodoSuggestion = { task: string; owner: string | null; due: string | null };
@@ -269,6 +278,11 @@ export const meetingsApi = {
     api.post<{ data: FollowUpDraft }>(`/meetings/${roomCode}/follow-up/draft`, { hostKey }, { headers: hostHeaders(hostKey), timeout: 30_000 }).then((r) => r.data.data),
   followUpSend: (roomCode: string, hostKey: string | undefined, mail: { subject: string; body: string; to: string[]; includeNotes: boolean }) =>
     api.post<{ data: { sent: number } }>(`/meetings/${roomCode}/follow-up/send`, { hostKey, ...mail }, { headers: hostHeaders(hostKey), timeout: 60_000 }).then((r) => r.data.data),
+  /** The notes' text in another language (same item order as the original). */
+  translateNotes: (roomCode: string, to: string, headers: Record<string, string>) =>
+    api
+      .post<{ data: TranslatedNotes }>(`/meetings/${roomCode}/notes/translate`, { to }, { headers, timeout: 40_000 })
+      .then((r) => r.data.data),
   /** AI recap in a call: "live" = the meeting so far, "catchup" = what was said before I joined. */
   recap: <M extends "live" | "catchup">(roomCode: string, participantId: string, mode: M) =>
     api
