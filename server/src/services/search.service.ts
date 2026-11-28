@@ -11,14 +11,26 @@ export function toPrefixQuery(q: string) {
   return words.slice(0, 8).map((w) => `${w}:*`).join(" & ");
 }
 
+// small words that say nothing about the topic of a question
+const STOP = new Set(
+  "the a an and or but of to in on at for from by with about is are was were be been do does did what when where who whom which why how we our us you your they them their it its this that these those there here have has had will would can could should please tell me my i any all last next time ever did kya kab kaun kaise hai tha thi the ke ki ka ko se mein".split(" "),
+);
+
+/** A question in plain words -> "launch:* | release:* | notes:*": meetings that mention any topic word. */
+export function toTopicQuery(question: string) {
+  const words = (question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP.has(w));
+  return [...new Set(words)].slice(0, 8).map((w) => `${w}:*`).join(" | ");
+}
+
 const HIGHLIGHT = "StartSel=<<,StopSel=>>,MaxWords=24,MinWords=8,MaxFragments=1";
 const MAX_MEETINGS = 20;
 const HITS_PER_MEETING = 5;
 
 type Row = { id: string; meetingId: string; who: string; at: Date; snippet: string; rank: number };
 
-export async function search(userId: string, q: string) {
-  const query = toPrefixQuery(q);
+/** `any`: match meetings with any of the words (for questions), else all of them (the search box). */
+export async function search(userId: string, q: string, { any = false } = {}) {
+  const query = any ? toTopicQuery(q) : toPrefixQuery(q);
   if (!query) return { meetings: [] };
   const mine = await prisma.meeting.findMany({ where: await whereMine(userId), select: { id: true }, take: 5000 });
   const ids = mine.map((m) => m.id);

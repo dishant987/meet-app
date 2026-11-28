@@ -31,6 +31,7 @@ import {
   todoAddBody,
   todoParams,
   followUpSendBody,
+  askAllBody,
   rsvpBody,
   askBody,
   calendarQuery,
@@ -47,6 +48,8 @@ meetingRoutes.get("/mine", requireConfirmed, limit(120), validate({ query: myMee
 meetingRoutes.get("/stats", requireConfirmed, limit(60), meeting.stats);
 meetingRoutes.get("/calendar", requireConfirmed, limit(120), validate({ query: calendarQuery }), meeting.calendar);
 meetingRoutes.get("/actions", requireConfirmed, limit(60), meeting.actions);
+// one question across all my meetings (Search page); counts toward the daily AI questions
+meetingRoutes.post("/ask-all", requireConfirmed, limit(10), validate({ body: askAllBody }), meeting.askAll);
 meetingRoutes.get("/search", requireConfirmed, limit(60), validate({ query: searchQuery }), meeting.search);
 meetingRoutes.post("/rsvp", limit(30), validate({ body: rsvpBody }), meeting.rsvp);
 meetingRoutes.get("/series/:seriesId/current", limit(60), validate({ params: seriesParams }), meeting.seriesCurrent);

@@ -319,7 +319,13 @@ export type SearchResult = {
   teamName: string | null;
   hits: SearchHit[];
 };
+export type AskAllAnswer = { answer: string; sources: { roomCode: string; title: string; at: string }[]; ai: boolean };
 export const searchApi = {
+  /** One question across all my meetings (counts toward the daily AI questions). */
+  askAll: (question: string) =>
+    api
+      .post<{ data: AskAllAnswer }>("/meetings/ask-all", { question, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, { timeout: 40_000 })
+      .then((r) => r.data.data),
   search: (q: string, signal?: AbortSignal) =>
     api.get<{ data: { meetings: SearchResult[] } }>("/meetings/search", { params: { q }, signal }).then((r) => r.data.data.meetings),
 };

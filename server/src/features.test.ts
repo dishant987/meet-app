@@ -15,7 +15,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return new Response(JSON.stringify({ participants: room ? Array.from({ length: 10 }, (_, i) => ({ identity: `p${i}` })) : [] }), { status: 200 });
   }
   // AI: answers questions; anything else (notes) gets an empty object
-  const content = body.includes("Question:") ? JSON.stringify({ answer: "Ravi books the venue [10:00]." }) : "{}";
+  // across meetings ([M1] extracts): answer from the first one; one meeting: the Ask AI answer
+  const content = body.includes("[M1]")
+    ? JSON.stringify({ answer: "In **Pricing review** you set Pro to 499 rupees.", sources: ["M1", "M9"] })
+    : body.includes("Question:")
+      ? JSON.stringify({ answer: "Ravi books the venue [10:00]." })
+      : "{}";
   return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
 }) as typeof fetch;
 
@@ -327,4 +332,30 @@ test("follow-up email: host gets a draft (template if the AI fails), sends only 
   assert.match(mails[0]!.text, /Thanks for joining[\s\S]*Meeting notes[\s\S]*Write the release notes/);
   assert.doesNotMatch(mails[0]!.html, /<script>/, "the message is escaped");
   assert.ok((await prisma.notes.findUniqueOrThrow({ where: { meetingId: meeting.id } })).emailedAt);
+});
+
+test("ask all my meetings: finds the right meeting by topic words, answers with sources, counts as an AI question", async () => {
+  const me = await person("Lina");
+  const word = `zircon${unique().slice(-5)}`; // a topic nobody else has
+  const { roomCode, participantId } = await meetingWithTalk(me, `Pricing review ${word}`);
+  await me("POST", `/meetings/${roomCode}/transcript`, { participantId, lines: [{ text: `We set the ${word} pro price to 499 rupees`, spokenAt: new Date().toISOString() }] });
+  await meetingWithTalk(me, "Team lunch");
+
+  const before = await prisma.aiQuestion.count({ where: { userId: me.id } });
+  const r = await me("POST", "/meetings/ask-all", { question: `What price did we set for ${word} pro?` });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.answer, "In Pricing review you set Pro to 499 rupees.", "markdown removed");
+  assert.deepEqual(r.body.data.sources.map((s: any) => s.roomCode), [roomCode], "M9 doesn't exist: dropped");
+  const after = await prisma.aiQuestion.findMany({ where: { userId: me.id }, orderBy: { createdAt: "desc" }, take: 1 });
+  assert.equal((await prisma.aiQuestion.count({ where: { userId: me.id } })) - before, 1);
+  assert.equal(after[0]!.meetingId, null);
+
+  const stranger = await person("Noor");
+  const none = await stranger("POST", "/meetings/ask-all", { question: `What price did we set for ${word} pro?` });
+  assert.equal(none.body.data.ai, false, "not their meeting: nothing found, no AI call");
+  assert.deepEqual(none.body.data.sources, []);
+  assert.equal(await prisma.aiQuestion.count({ where: { userId: stranger.id } }), 0);
+
+  assert.equal((await me("POST", "/meetings/ask-all", { question: "?" })).status, 400);
+  assert.equal((await browser()("POST", "/meetings/ask-all", { question: "What did we decide?" })).status, 401);
 });

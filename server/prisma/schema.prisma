@@ -232,10 +232,11 @@ model ChatMessage {
 }
 
 // "Ask AI" about one meeting: kept so the asker sees their questions again (and for the daily limit)
+// meetingId empty = a question across all my meetings (Search page)
 model AiQuestion {
   id        String   @id @default(cuid())
-  meetingId String
-  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meetingId String?
+  meeting   Meeting? @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   question  String

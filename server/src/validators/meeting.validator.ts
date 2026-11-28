@@ -100,6 +100,11 @@ export const followUpSendBody = z.object({
   includeNotes: z.boolean().default(true),
 });
 
+export const askAllBody = z.object({
+  question: z.string().trim().min(3, "Ask a question").max(500),
+  timeZone: z.string().max(60).optional(),
+});
+
 export const chatBody = z.object({
   participantId: z.string().min(1).max(40),
   text: z.string().trim().min(1).max(1000),
