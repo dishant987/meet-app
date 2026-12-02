@@ -191,6 +191,13 @@ model Recording {
   durationSec Int             @default(0)
   status      RecordingStatus @default(UPLOADING)
   createdAt   DateTime        @default(now())
+  // Audio-only copy (opus, ~11 MB/hour) saved next to the video, small enough for Whisper. Older recordings have none.
+  audioKey    String?
+  // "Improve with the recording": Whisper transcript [{ start, end, text, speaker }] (seconds from the recording start)
+  transcript       Json?
+  transcriptStatus String? // PENDING | READY | FAILED
+  transcriptError  String?
+  transcriptAt     DateTime? // when the last improve started (a PENDING job older than a few minutes died)
 
   @@index([meetingId])
 }

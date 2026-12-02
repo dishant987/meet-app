@@ -11,6 +11,7 @@ import * as todoService from "../services/todo.service.js";
 import * as followUpService from "../services/followup.service.js";
 import * as askAllService from "../services/askall.service.js";
 import * as notesTranslateService from "../services/notesTranslate.service.js";
+import * as transcribeService from "../services/transcribe.service.js";
 import { AppError } from "../utils/AppError.js";
 import type { MyMeetingsQuery } from "../validators/meeting.validator.js";
 
@@ -106,8 +107,8 @@ export async function stats(req: Request, res: Response) {
 }
 
 export async function startRecording(req: Request<{ roomCode: string }>, res: Response) {
-  const { mimeType, durationSec } = req.body;
-  res.status(201).json({ success: true, data: await meetingService.startRecordingUpload(req.params.roomCode, access(req), { mimeType, durationSec }) });
+  const { mimeType, durationSec, audioMimeType } = req.body;
+  res.status(201).json({ success: true, data: await meetingService.startRecordingUpload(req.params.roomCode, access(req), { mimeType, durationSec, audioMimeType }) });
 }
 
 export async function completeRecording(req: Request<{ roomCode: string; id: string }>, res: Response) {
@@ -262,6 +263,15 @@ export async function askAll(req: Request, res: Response) {
 
 export async function translateNotes(req: Request<{ roomCode: string }>, res: Response) {
   res.json({ success: true, data: await notesTranslateService.translateNotes(req.params.roomCode, access(req), req.body.to) });
+}
+
+export async function improveTranscript(req: Request<{ roomCode: string }>, res: Response) {
+  res.status(202).json({ success: true, data: await transcribeService.improveTranscript(req.params.roomCode, access(req)) });
+}
+
+export async function improvedTranscript(req: Request<{ roomCode: string }>, res: Response) {
+  res.set("cache-control", "no-store");
+  res.json({ success: true, data: await transcribeService.improvedTranscript(req.params.roomCode, access(req)) });
 }
 
 export async function search(req: Request, res: Response) {

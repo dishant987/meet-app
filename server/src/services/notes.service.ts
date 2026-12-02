@@ -8,6 +8,7 @@ import { AppError } from "../utils/AppError.js";
 import { notesEmail, sendEmails } from "./email.service.js";
 import { pollLines } from "./poll.service.js";
 import { mergeIntoActionItems, todoLines } from "./todo.service.js";
+import { withRecording } from "./transcribe.service.js";
 
 // What we ask the AI for, and what we store. Lenient: missing lists become [].
 const str = z.string().trim();
@@ -67,12 +68,14 @@ export function parseNotes(text: string): NotesContent {
 const hhmm = (d: Date) => d.toISOString().slice(11, 16);
 
 async function generate(meetingId: string) {
-  const [meeting, lines, polls, todos] = await Promise.all([
+  const [meeting, captions, polls, todos] = await Promise.all([
     prisma.meeting.findUniqueOrThrow({ where: { id: meetingId }, select: { title: true, startedAt: true, createdAt: true } }),
     prisma.transcript.findMany({ where: { meetingId }, orderBy: { spokenAt: "asc" }, select: { speakerName: true, text: true, spokenAt: true } }),
     pollLines(meetingId),
     todoLines(meetingId),
   ]);
+  // the part the recording covers comes from the more accurate transcript, the rest from live captions
+  const lines = await withRecording(meetingId, captions);
   if (lines.length === 0) {
     await prisma.notes.update({ where: { meetingId }, data: { status: "EMPTY", error: null } });
     return;

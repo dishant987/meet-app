@@ -27,6 +27,7 @@ import {
   Users,
   Languages,
   Loader2,
+  Mic,
 } from "lucide-react";
 import { cn } from "cn";
 import { AskAI } from "@/components/notes/AskAI";
@@ -292,17 +293,138 @@ function useJumpTo(id: string | null, ready: boolean) {
 }
 const jumpCls = (on: boolean) => (on ? "bg-brand/20 ring-1 ring-brand/50" : "");
 
-function Transcript({ roomCode, headers, meta, focus }: { roomCode: string; headers: Record<string, string>; meta: TranscriptMeta; focus: string | null }) {
-  const [rows, setRows] = useState<TranscriptRow[] | null>(null);
-  useJumpTo(focus, !!rows);
+type Improved = Awaited<ReturnType<typeof meetingsApi.improvedTranscript>>;
+
+/**
+ * "Improve with the recording": Whisper re-listens to the recording. The host starts it; everyone can then switch
+ * between the improved transcript and the live captions (the captions are never changed).
+ */
+function ImproveBar({
+  improved,
+  source,
+  setSource,
+  hasCaptions,
+  isHost,
+  onImprove,
+  onRewriteNotes,
+}: {
+  improved: Improved;
+  source: "recording" | "captions";
+  setSource: (s: "recording" | "captions") => void;
+  hasCaptions: boolean;
+  isHost: boolean;
+  onImprove: () => void;
+  onRewriteNotes: (ask: boolean) => void;
+}) {
+  const btn =
+    "inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium hover:border-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none";
+  if (improved.status === "READY")
+    return (
+      <div className="mb-3 space-y-2 print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {hasCaptions && (
+        <div role="radiogroup" aria-label="Transcript source" className="flex rounded-xl bg-muted p-1 text-sm">
+          {(
+            [
+              ["recording", "Recording"],
+              ["captions", "Live captions"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={source === v}
+              onClick={() => setSource(v)}
+              className={cn(
+                "rounded-lg px-3 py-1.5 font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none",
+                source === v ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        )}
+        {isHost && source === "recording" && (
+          <button type="button" className={btn} onClick={() => onRewriteNotes(hasCaptions)}>
+            <RefreshCw className="size-4" aria-hidden /> {hasCaptions ? "Update notes with this transcript" : "Write the notes from the recording"}
+          </button>
+        )}
+      </div>
+      {source === "recording" && <p className="text-xs text-muted-foreground">Speaker names are matched from live captions and may be off.</p>}
+      </div>
+    );
+  if (improved.status === "PENDING")
+    return (
+      <p role="status" className="mb-3 flex items-center gap-2 rounded-2xl bg-muted/60 px-4 py-3 text-sm text-muted-foreground print:hidden">
+        <Loader2 className="size-4 animate-spin" aria-hidden /> Listening to the recording again… usually under a minute.
+      </p>
+    );
+  if (!isHost) return null; // only the host can start it; others just see the result
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm print:hidden">
+      <p className="text-muted-foreground">
+        {improved.status === "FAILED" ? `Couldn't improve it: ${improved.error ?? "something went wrong"}` : "Get a more accurate transcript from the recording."}
+      </p>
+      <button type="button" className={btn} onClick={onImprove}>
+        <Mic className="size-4" aria-hidden /> {improved.status === "FAILED" ? "Try again" : "Improve with the recording"}
+      </button>
+    </div>
+  );
+}
+
+function Transcript({
+  roomCode,
+  headers,
+  meta,
+  focus,
+  isHost,
+  hostKey,
+  onRewriteNotes,
+}: {
+  roomCode: string;
+  headers: Record<string, string>;
+  meta: TranscriptMeta;
+  focus: string | null;
+  isHost: boolean;
+  hostKey?: string;
+  onRewriteNotes: (ask: boolean) => void;
+}) {
+  const [captions, setCaptions] = useState<TranscriptRow[] | null>(null);
+  const [improved, setImproved] = useState<Improved | null>(null);
+  const [source, setSource] = useState<"recording" | "captions">(focus ? "captions" : "recording"); // a search link points at a caption line
   const [error, setError] = useState("");
   useEffect(() => {
     meetingsApi
       .transcript(roomCode, headers)
-      .then(setRows)
+      .then(setCaptions)
       .catch((e) => setError(errorMessage(e)));
+    meetingsApi.improvedTranscript(roomCode, headers).then(setImproved, () => setImproved({ canImprove: false, status: null, error: null, lines: [] }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- headers come from localStorage; load once
   }, [roomCode]);
+  // while Whisper is working, check back every few seconds
+  useEffect(() => {
+    if (improved?.status !== "PENDING") return;
+    const t = setInterval(() => meetingsApi.improvedTranscript(roomCode, headers).then(setImproved, () => {}), 4000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- headers come from localStorage
+  }, [improved?.status, roomCode]);
+  async function improve() {
+    try {
+      await meetingsApi.improveTranscript(roomCode, hostKey);
+      setImproved((i) => (i ? { ...i, status: "PENDING", error: null } : i));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  }
+  const useRecording = improved?.status === "READY" && improved.lines.length > 0 && (source === "recording" || !captions?.length);
+  const rows = useRecording ? improved!.lines : captions;
+  useJumpTo(focus, !!rows);
+  const bar =
+    improved && (improved.canImprove || improved.status) ? (
+      <ImproveBar improved={improved} source={useRecording ? "recording" : "captions"} setSource={setSource} hasCaptions={!!captions?.length} isHost={isHost} onImprove={() => void improve()} onRewriteNotes={onRewriteNotes} />
+    ) : null;
 
   if (error) return <StateCard icon={<AlertTriangle className="size-8 text-amber-500" />} title="Couldn't load the transcript">{error}</StateCard>;
   if (!rows)
@@ -319,13 +441,20 @@ function Transcript({ roomCode, headers, meta, focus }: { roomCode: string; head
         ))}
       </div>
     );
-  if (rows.length === 0) return <StateCard icon={<MicOff className="size-8 text-muted-foreground" />} title="No transcript" />;
+  if (rows.length === 0)
+    return (
+      <>
+        {bar}
+        <StateCard icon={<MicOff className="size-8 text-muted-foreground" />} title="No transcript" />
+      </>
+    );
   const dl = "flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium hover:border-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none";
   return (
     <>
+    {bar}
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
       <p className="text-sm text-muted-foreground">
-        {rows.length} lines · {new Set(rows.map((r) => r.speakerName)).size} speakers
+        {rows.length} lines · {new Set(rows.map((r) => r.speakerName).filter((n) => n !== "Someone")).size} speakers
       </p>
       <div className="flex gap-2">
         <button type="button" className={dl} onClick={() => downloadTranscriptText(meta, rows)}>
@@ -429,6 +558,13 @@ export function NotesPage() {
   const hostKey = getHostKey(roomCode);
   const [headers] = useState(() => accessHeaders(roomCode));
   const loaded = useRef(false);
+  // host: a recording could make the transcript (and so the notes) more accurate, and it hasn't been used yet
+  const [improvable, setImprovable] = useState(false);
+  const isHost = !!data?.isHost;
+  useEffect(() => {
+    if (!isHost) return;
+    meetingsApi.improvedTranscript(roomCode, headers).then((i) => setImprovable(i.canImprove && i.status !== "READY" && i.status !== "PENDING"), () => {});
+  }, [isHost, roomCode, headers]);
 
   const load = useCallback(async () => {
     try {
@@ -644,7 +780,7 @@ export function NotesPage() {
                         tab === t ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
                       )}
                     >
-                      {t === "notes" ? "Notes" : t === "transcript" ? `Transcript · ${data.lineCount}` : t === "chat" ? `Chat · ${data.chatCount}` : "Ask AI"}
+                      {t === "notes" ? "Notes" : t === "transcript" ? "Transcript" : t === "chat" ? `Chat · ${data.chatCount}` : "Ask AI"}
                     </button>
                   ))}
                 </div>
@@ -782,9 +918,17 @@ export function NotesPage() {
                 />
                 <PollResults roomCode={roomCode} headers={headers} />
                 <WhiteboardPreview roomCode={roomCode} headers={headers} />
+                {improvable && (
+                  <p className="mt-6 text-center text-sm text-muted-foreground print:hidden">
+                    Notes made from live captions.{" "}
+                    <button type="button" onClick={() => setTab("transcript")} className="font-medium text-foreground underline underline-offset-4 hover:text-brand">
+                      Improve with the recording
+                    </button>
+                  </p>
+                )}
                 <p className="mt-6 text-center text-xs text-muted-foreground">
-                  Written by AI ({notes.provider ?? "unknown"}) from {data.lineCount} caption lines. AI can make mistakes — check
-                  important details against the transcript.
+                  Written by AI ({notes.provider ?? "unknown"}) from the transcript. AI can make mistakes — check important details
+                  against the transcript.
                 </p>
               </>
             ) : tab === "chat" ? (
@@ -797,6 +941,14 @@ export function NotesPage() {
                 headers={headers}
                 focus={focusLine}
                 meta={{ meetingTitle: data.meeting.title, dateLine: dateLine(data.meeting), attendees: data.attendees }}
+                isHost={data.isHost}
+                hostKey={hostKey}
+                onRewriteNotes={(ask) => {
+                  if (ask && !confirm("Update the notes with this transcript? Your edits to the notes will be replaced.")) return;
+                  setImprovable(false);
+                  setTab("notes");
+                  void regenerate();
+                }}
               />
             )}
           </>

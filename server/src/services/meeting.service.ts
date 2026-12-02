@@ -794,7 +794,7 @@ export async function myStats(userId: string) {
 // ---------- recordings (host records in the browser, uploads straight to Backblaze B2) ----------
 
 /** Host starts an upload: we create the record and hand back a 1-hour upload link. */
-export async function startRecordingUpload(roomCode: string, access: Access, info: { mimeType: string; durationSec: number }) {
+export async function startRecordingUpload(roomCode: string, access: Access, info: { mimeType: string; durationSec: number; audioMimeType?: string }) {
   const { meeting } = await authorize(roomCode, access, "host");
   if (meeting.teamId) {
     const team = await prisma.team.findUnique({ where: { id: meeting.teamId }, select: { recording: true } });
@@ -804,11 +804,13 @@ export async function startRecordingUpload(roomCode: string, access: Access, inf
   const ext = info.mimeType.includes("mp4") ? "mp4" : "webm";
   const storageKey = `meetings/${meeting.id}/${randomBytes(12).toString("hex")}.${ext}`;
   const url = await uploadUrl(storageKey, info.mimeType); // throws STORAGE_NOT_CONFIGURED before any row is made
+  const audioKey = info.audioMimeType ? storageKey.replace(/\.\w+$/, "-audio.webm") : null;
+  const audioUploadUrl = audioKey ? await uploadUrl(audioKey, info.audioMimeType!) : null;
   const rec = await prisma.recording.create({
-    data: { meetingId: meeting.id, storageKey, mimeType: info.mimeType, durationSec: info.durationSec },
+    data: { meetingId: meeting.id, storageKey, mimeType: info.mimeType, durationSec: info.durationSec, audioKey },
     select: { id: true },
   });
-  return { id: rec.id, uploadUrl: url };
+  return { id: rec.id, uploadUrl: url, audioUploadUrl };
 }
 
 /** Host says the upload finished: we check the file really is in the bucket. */
@@ -818,7 +820,12 @@ export async function completeRecordingUpload(roomCode: string, access: Access, 
   if (!rec) throw new AppError(404, "RECORDING_NOT_FOUND", "Recording not found");
   const size = await storedSize(rec.storageKey);
   const ok = size !== null && size > 0;
-  await prisma.recording.update({ where: { id }, data: ok ? { status: "READY", sizeBytes: size } : { status: "FAILED" } });
+  // the audio copy is optional: if it didn't arrive, the recording just can't improve the transcript
+  const audioOk = rec.audioKey ? ((await storedSize(rec.audioKey)) ?? 0) > 0 : false;
+  await prisma.recording.update({
+    where: { id },
+    data: ok ? { status: "READY", sizeBytes: size, ...(rec.audioKey && !audioOk ? { audioKey: null } : {}) } : { status: "FAILED" },
+  });
   if (!ok) throw new AppError(422, "UPLOAD_MISSING", "The upload didn't reach storage. Your copy was downloaded instead.");
   return { status: "READY" as const };
 }

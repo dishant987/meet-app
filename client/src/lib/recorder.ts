@@ -25,6 +25,10 @@ export function useRecorderState() {
 
 let recorder: MediaRecorder | null = null;
 let chunks: Blob[] = [];
+// A small audio-only copy (opus, ~11 MB/hour) for "Improve with the recording": Whisper takes files up to 25 MB.
+let audioRecorder: MediaRecorder | null = null;
+let audioChunks: Blob[] = [];
+let audioStopped: Promise<void> = Promise.resolve();
 let cleanup: (() => void) | null = null;
 let ctx: { roomCode: string; hostKey?: string; title: string; onStop?: () => void } | null = null;
 
@@ -98,11 +102,22 @@ export async function startRecording(opts: {
     display.getTracks().forEach((t) => t.stop());
     void audioCtx.close();
   };
+  const audioType = ["audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t));
+  audioChunks = [];
+  // only when the shared tab's sound is in it: the host's mic alone would leave everyone else out of the transcript
+  audioRecorder = audioType && display.getAudioTracks().length ? new MediaRecorder(out.stream, { mimeType: audioType, audioBitsPerSecond: 24_000 }) : null;
+  if (audioRecorder) {
+    const a = audioRecorder;
+    a.ondataavailable = (e) => e.data.size && audioChunks.push(e.data);
+    audioStopped = new Promise((resolve) => (a.onstop = () => resolve()));
+    a.start(1000);
+  } else audioStopped = Promise.resolve();
   recorder.start(1000); // a chunk every second, so a crash loses at most a second
   set({ phase: "recording", startedAt: Date.now() });
 }
 
 export function stopRecording() {
+  if (audioRecorder && audioRecorder.state !== "inactive") audioRecorder.stop();
   if (recorder && recorder.state !== "inactive") recorder.stop();
 }
 
@@ -115,10 +130,12 @@ function saveLocally(blob: Blob, title: string) {
 }
 
 /** PUT with progress (fetch can't report upload progress). */
-function upload(url: string, blob: Blob, contentType: string) {
+function upload(url: string, blob: Blob, contentType: string, timeoutMs = 0) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
+    xhr.timeout = timeoutMs; // 0 = none
+    xhr.ontimeout = () => reject(new Error("Upload timed out"));
     xhr.setRequestHeader("content-type", contentType);
     xhr.upload.onprogress = (e) => e.lengthComputable && set({ phase: "uploading", progress: e.loaded / e.total });
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (${xhr.status})`)));
@@ -128,6 +145,12 @@ function upload(url: string, blob: Blob, contentType: string) {
 }
 
 async function finish() {
+  if (audioRecorder && audioRecorder.state !== "inactive") audioRecorder.stop();
+  // its last piece arrives just after it stops; never wait long for the optional copy
+  await Promise.race([audioStopped, new Promise((r) => setTimeout(r, 3000))]);
+  const audioBlob = audioChunks.length ? new Blob(audioChunks, { type: "audio/webm" }) : null;
+  audioRecorder = null;
+  audioChunks = [];
   cleanup?.();
   const c = ctx!;
   c.onStop?.();
@@ -143,8 +166,10 @@ async function finish() {
   set({ phase: "uploading", progress: 0 });
   try {
     const durationSec = Math.round((Date.now() - startedAt) / 1000);
-    const { id, uploadUrl } = await meetingsApi.startRecording(c.roomCode, c.hostKey, contentType, durationSec);
+    const { id, uploadUrl, audioUploadUrl } = await meetingsApi.startRecording(c.roomCode, c.hostKey, contentType, durationSec, audioBlob ? "audio/webm" : undefined);
     await upload(uploadUrl, blob, contentType);
+    // optional: without it the recording just can't improve the transcript later
+    if (audioUploadUrl && audioBlob) await upload(audioUploadUrl, audioBlob, "audio/webm", 120_000).catch(() => {}); // never let it hold up the video
     await meetingsApi.completeRecording(c.roomCode, c.hostKey, id);
     set({ phase: "done" });
     toast.success("Recording saved. You'll find it on the meeting notes page.");

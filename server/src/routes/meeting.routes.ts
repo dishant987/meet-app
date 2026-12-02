@@ -103,6 +103,9 @@ meetingRoutes.post("/:roomCode/follow-up/draft", limit(10, 15 * 60_000), validat
 meetingRoutes.post("/:roomCode/follow-up/send", limit(3, 15 * 60_000), validate({ params: roomCodeParams, body: followUpSendBody }), meeting.followUpSend);
 // notes page "Read in …": anyone who can read the notes; shared per meeting + language for an hour
 meetingRoutes.post("/:roomCode/notes/translate", limit(10), validate({ params: roomCodeParams, body: notesTranslateBody }), meeting.translateNotes);
+// "Improve with the recording" (Groq Whisper): host starts it, members read it; Whisper's free plan has daily limits
+meetingRoutes.post("/:roomCode/transcript/improve", limit(10, 15 * 60_000), validate({ params: roomCodeParams, body: hostBody }), meeting.improveTranscript);
+meetingRoutes.get("/:roomCode/transcript/improved", limit(60), validate({ params: roomCodeParams }), meeting.improvedTranscript);
 meetingRoutes.post("/:roomCode/chat", limit(60), validate({ params: roomCodeParams, body: chatBody }), meeting.saveChat);
 meetingRoutes.get("/:roomCode/chat", limit(30), validate({ params: roomCodeParams }), meeting.getChat);
 meetingRoutes.post("/:roomCode/ask", requireConfirmed, limit(10), validate({ params: roomCodeParams, body: askBody }), meeting.ask);

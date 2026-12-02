@@ -353,3 +353,85 @@ test("notes in another language: members only, same item count as the original, 
   assert.equal((await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "hi" })).status, 403);
   assert.equal((await call("POST", `/meetings/${roomCode}/notes/translate`, { to: "xx" }, member)).status, 400);
 });
+
+test("improve with the recording: Whisper transcript with speakers from captions, used by the notes, host only", async () => {
+  const { nameSpeakers } = await import("./services/transcribe.service.js");
+  const t0 = Date.parse("2026-12-02T10:00:00Z");
+  const named = nameSpeakers(
+    [{ start: 10, end: 14, text: " We ship Thursday " }, { start: 100, end: 104, text: "Nobody captioned this" }, { start: 200, end: 201, text: "  " }],
+    t0,
+    [{ speakerName: "Asha", spokenAt: new Date(t0 + 13_000) }, { speakerName: "Ravi", spokenAt: new Date(t0 + 40_000) }],
+  );
+  assert.deepEqual(named, [
+    { start: 10, end: 14, text: "We ship Thursday", speaker: "Asha" },
+    { start: 100, end: 104, text: "Nobody captioned this", speaker: null },
+  ]);
+
+  aiReply = () => chatAnswer(JSON.stringify(NOTES));
+  const { roomCode, hostKey, participantId } = await meetingWithSpeech(["we launch on thirsday"]);
+  // said 10 minutes before the recording started: must stay in the notes
+  await call("POST", `/meetings/${roomCode}/transcript`, { participantId, lines: [{ text: "first we review the agenda", spokenAt: new Date(Date.now() - 600_000).toISOString() }] });
+  const meeting = await prisma.meeting.findUniqueOrThrow({ where: { roomCode } });
+  assert.equal((await call("POST", `/meetings/${roomCode}/transcript/improve`, { hostKey })).status, 409, "no recording yet");
+  await prisma.recording.create({
+    data: { meetingId: meeting.id, storageKey: `test/${roomCode}.webm`, audioKey: `test/${roomCode}-audio.webm`, mimeType: "video/webm", durationSec: 60, status: "READY" },
+  });
+  const before = await json(await call("GET", `/meetings/${roomCode}/transcript/improved`, undefined, { "x-participant-id": participantId }));
+  assert.deepEqual([before.data.canImprove, before.data.status, before.data.lines], [true, null, []]);
+
+  // storage returns the audio, Whisper the sentences (the last seconds of a 60 s recording = when "Asha" spoke)
+  aiReply = (host) =>
+    host.includes("backblaze")
+      ? new Response(new Uint8Array([1, 2, 3]), { status: 200 })
+      : new Response(JSON.stringify({ segments: [{ start: 55, end: 58, text: " We launch on Thursday." }] }), { status: 200, headers: { "content-type": "application/json" } });
+  assert.equal((await call("POST", `/meetings/${roomCode}/transcript/improve`, { hostKey: participantId })).status, 403, "host only");
+  const started = await call("POST", `/meetings/${roomCode}/transcript/improve`, { hostKey });
+  assert.equal(started.status, 202);
+  let improved: any;
+  for (let i = 0; i < 40; i++) {
+    improved = (await json(await call("GET", `/meetings/${roomCode}/transcript/improved`, undefined, { "x-host-key": hostKey }))).data;
+    if (improved.status !== "PENDING") break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(improved.status, "READY", improved.error ?? "");
+  assert.deepEqual(improved.lines.map((l: any) => [l.speakerName, l.text]), [["Asha", "We launch on Thursday."]]);
+  assert.equal((await call("GET", `/meetings/${roomCode}/transcript/improved`)).status, 403, "members only");
+
+  // the notes are written from the improved transcript, not the caption with the typo
+  aiReply = () => chatAnswer(JSON.stringify(NOTES));
+  aiBodies.length = 0;
+  await call("POST", `/meetings/${roomCode}/end`, { hostKey });
+  await waitForNotes(roomCode, { "x-host-key": hostKey });
+  const prompt = aiBodies.find((b) => b.includes("Transcript (UTC times)")) ?? "";
+  assert.match(prompt, /Asha: We launch on Thursday\./);
+  assert.doesNotMatch(prompt, /thirsday/);
+  assert.match(prompt, /Asha: first we review the agenda/, "captions outside the recording are kept");
+
+  // already improved: asking again doesn't spend the quota on a second run
+  aiReply = () => {
+    throw new Error("Whisper must not be called again");
+  };
+  assert.equal((await json(await call("POST", `/meetings/${roomCode}/transcript/improve`, { hostKey }))).data.status, "READY");
+
+  // Whisper failing: FAILED with a reason, captions untouched
+  const { roomCode: r2, hostKey: k2 } = await meetingWithSpeech(["hello"]);
+  const m2 = await prisma.meeting.findUniqueOrThrow({ where: { roomCode: r2 } });
+  await prisma.recording.create({ data: { meetingId: m2.id, storageKey: `test/${r2}.webm`, audioKey: `test/${r2}-audio.webm`, mimeType: "video/webm", durationSec: 5, status: "READY" } });
+  aiReply = (host) => (host.includes("backblaze") ? new Response(new Uint8Array([1]), { status: 200 }) : new Response("busy", { status: 503 }));
+  await call("POST", `/meetings/${r2}/transcript/improve`, { hostKey: k2 });
+  let failed: any;
+  for (let i = 0; i < 40; i++) {
+    failed = (await json(await call("GET", `/meetings/${r2}/transcript/improved`, undefined, { "x-host-key": k2 }))).data;
+    if (failed.status !== "PENDING") break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(failed.status, "FAILED");
+  assert.equal(failed.error, "Something went wrong. Try again in a minute.", "provider replies stay in the logs");
+  assert.equal(await prisma.transcript.count({ where: { meetingId: m2.id } }), 1, "captions kept");
+
+  // a job whose function died stays PENDING: after a few minutes it counts as failed and can be started again
+  await prisma.recording.updateMany({ where: { meetingId: m2.id }, data: { transcriptStatus: "PENDING", transcriptAt: new Date(Date.now() - 10 * 60_000) } });
+  const stuck = (await json(await call("GET", `/meetings/${r2}/transcript/improved`, undefined, { "x-host-key": k2 }))).data;
+  assert.deepEqual([stuck.status, stuck.error], ["FAILED", "It took too long. Try again."]);
+  assert.equal((await json(await call("POST", `/meetings/${r2}/transcript/improve`, { hostKey: k2 }))).data.status, "PENDING");
+});

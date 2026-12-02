@@ -236,9 +236,25 @@ export const meetingsApi = {
       .then((r) => r.data.data),
   recordings: (roomCode: string, headers: Record<string, string>) =>
     api.get<{ data: RecordingInfo[] }>(`/meetings/${roomCode}/recordings`, { headers }).then((r) => r.data.data),
-  startRecording: (roomCode: string, hostKey: string | undefined, mimeType: string, durationSec: number) =>
+  startRecording: (roomCode: string, hostKey: string | undefined, mimeType: string, durationSec: number, audioMimeType?: string) =>
     api
-      .post<{ data: { id: string; uploadUrl: string } }>(`/meetings/${roomCode}/recordings`, { hostKey, mimeType, durationSec })
+      .post<{ data: { id: string; uploadUrl: string; audioUploadUrl: string | null } }>(`/meetings/${roomCode}/recordings`, {
+        hostKey,
+        mimeType,
+        durationSec,
+        audioMimeType,
+      })
+      .then((r) => r.data.data),
+  /** Host: Whisper re-transcribes the newest recording (background). */
+  improveTranscript: (roomCode: string, hostKey: string | undefined) =>
+    api.post<{ data: { status: "PENDING" } }>(`/meetings/${roomCode}/transcript/improve`, { hostKey }, { headers: hostKey ? { "x-host-key": hostKey } : {} }).then((r) => r.data.data),
+  /** The transcript improved from the recording (lines like the captions'); canImprove = a recording with audio exists. */
+  improvedTranscript: (roomCode: string, headers: Record<string, string>) =>
+    api
+      .get<{ data: { canImprove: boolean; status: "PENDING" | "READY" | "FAILED" | null; error: string | null; lines: TranscriptRow[] } }>(
+        `/meetings/${roomCode}/transcript/improved`,
+        { headers },
+      )
       .then((r) => r.data.data),
   completeRecording: (roomCode: string, hostKey: string | undefined, id: string) =>
     api.post(`/meetings/${roomCode}/recordings/${id}/complete`, { hostKey }),
