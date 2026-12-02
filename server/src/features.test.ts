@@ -192,6 +192,11 @@ test("plans: people per call and recordings per month follow the host's plan", a
   const host = await person("Pia");
   const { roomCode } = (await host("POST", "/meetings", { title: "Big call" })).body.data;
   fullRooms.add(roomCode);
+  const big = await prisma.meeting.findUniqueOrThrow({ where: { roomCode } });
+  // LiveKit is only asked once 10 people have been let in (fewer can't fill a Free call)
+  const ok = await browser()("POST", `/meetings/${roomCode}/token`, { name: "Early" });
+  assert.equal(ok.status, 200, "1 person let in so far: not full, LiveKit not asked");
+  await prisma.participant.createMany({ data: Array.from({ length: 9 }, (_, i) => ({ meetingId: big.id, name: `P${i}`, status: "ADMITTED" as const })) });
   const full = await browser()("POST", `/meetings/${roomCode}/token`, { name: "Late" });
   assert.equal(full.body.error.code, "MEETING_FULL");
   await prisma.user.update({ where: { id: host.id }, data: { plan: "PRO" } });

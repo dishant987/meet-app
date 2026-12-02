@@ -408,13 +408,16 @@ export async function joinMeeting(roomCode: string, name: string, userId?: strin
       }
     }
     // independent checks, asked at the same time (each is a network round trip)
-    const [max, size, removed] = await Promise.all([
+    const [max, joinedEver, removed] = await Promise.all([
       peopleLimit(m.hostId), // plan: how many people can be in the call at once (the host's plan)
-      roomSize(roomCode),
+      prisma.participant.count({ where: { meetingId: m.id, status: "ADMITTED" } }),
       // shortcut: only stops signed-in people; a removed guest can come back from a new browser (host can lock or use "Ask to join")
       userId ? prisma.participant.count({ where: { meetingId: m.id, userId, status: "REMOVED" } }) : Promise.resolve(0),
     ]);
-    if (size >= max) throw new AppError(403, "MEETING_FULL", `This meeting is full (${max} people on the host's plan).`);
+    // Everyone in the call got in through here, so the people let in so far are never fewer than the people in the
+    // call now. Below the limit the call can't be full: skip asking LiveKit (~1 s from the live server).
+    if (joinedEver >= max && (await roomSize(roomCode)) >= max)
+      throw new AppError(403, "MEETING_FULL", `This meeting is full (${max} people on the host's plan).`);
     if (removed) throw new AppError(403, "REMOVED_FROM_MEETING", "The host removed you from this meeting.");
   }
 

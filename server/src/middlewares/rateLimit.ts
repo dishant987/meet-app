@@ -1,5 +1,5 @@
 import type { Request } from "express";
-import rateLimit, { ipKeyGenerator, type Options } from "express-rate-limit";
+import rateLimit, { ipKeyGenerator, MemoryStore, type Options } from "express-rate-limit";
 import { AppError } from "../utils/AppError.js";
 import { sharedStore } from "./redisStore.js";
 
@@ -35,8 +35,13 @@ export const inviteLimiter = base({ limit: 10, windowMs: 60 * 60_000, skip: (req
 /** Per-route limit: `max` requests per window (default 1 minute). */
 export const limit = (max: number, windowMs = 60_000) => base({ limit: max, windowMs });
 
-/** Safety net for the whole API. Health checks are free. */
-export const apiLimiter = base({ limit: 300, windowMs: 60_000, skip: (req) => req.path === "/health" });
+/**
+ * Safety net for the whole API (health checks are free). Counted in this server copy's memory, not Redis: it runs on
+ * every request, and a Redis round trip cost ~200 ms each time on the live site. The limits that protect something
+ * (sign-in, sign-up, AI, invites, emails) are per route and stay shared in Redis.
+ * shortcut: each server copy counts on its own, so the real cap is 300/min per copy; move back to Redis if abused.
+ */
+export const apiLimiter = base({ limit: 300, windowMs: 60_000, skip: (req) => req.path === "/health", store: new MemoryStore() });
 
 /** Password guessing: only FAILED logins count, per IP and per email (stops one account being attacked from many IPs). */
 export const loginLimiters = [
