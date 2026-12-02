@@ -4,6 +4,7 @@ import { setMyAttribute } from "@/lib/attributes";
 import { toast } from "sonner";
 import { meetingsApi, saveTranscript, type TranscriptLine } from "@/lib/api";
 import { getSpeechRecognition, speechErrorMessage, type SpeechRecognitionLike } from "@/lib/speech";
+import { prepareOnDevice, translateOnDevice } from "@/lib/onDeviceTranslate";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -114,9 +115,12 @@ export function useCaptions(roomCode: string, participantId: string, onMyLine?: 
       });
       // Finished sentences only: words still being spoken change too fast to translate.
       const to = showInRef.current;
-      if (!final || !to || spokenLang?.split("-")[0] === to) return;
-      meetingsApi
-        .translate(roomCode, participantId, text, to)
+      const from = spokenLang?.split("-")[0];
+      if (!final || !to || from === to) return;
+      // on this device first (free, instant); English (India) is often Hinglish in Latin letters, which the server's AI reads better
+      const onDevice = from && spokenLang !== "en-IN" ? translateOnDevice(text, from, to) : Promise.resolve(null);
+      onDevice
+        .then((local) => local ?? meetingsApi.translate(roomCode, participantId, text, to))
         .then((translated) =>
           setEntries((all) => {
             const e = all[identity];
@@ -258,10 +262,15 @@ export function useCaptions(roomCode: string, participantId: string, onMyLine?: 
     setLangState(code);
     store(LANG_KEY, code);
   }, []);
-  const setShowIn = useCallback((code: string) => {
-    setShowInState(code);
-    store(SHOW_IN_KEY, code);
-  }, []);
+  const setShowIn = useCallback(
+    (code: string) => {
+      setShowInState(code);
+      store(SHOW_IN_KEY, code);
+      // picked with a click: the moment Chrome allows downloading its on-device translator (most speak English or my language)
+      if (code) prepareOnDevice(["en", lang.split("-")[0]], code);
+    },
+    [lang],
+  );
 
   const visible = Object.values(entries)
     .sort((a, b) => a.at - b.at)

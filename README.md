@@ -42,7 +42,7 @@ your meetings.
 **In the call**
 - One-click video calls in the browser, no app or account needed for guests (LiveKit WebRTC)
 - Live captions: each person picks the language they speak (English, Hindi, Gujarati, Marathi, Tamil, Telugu, …)
-- Translated captions: each viewer picks the language to read in; finished sentences are translated (Hinglish handled too)
+- Translated captions: each viewer picks the language to read in; finished sentences are translated on the device by Chrome's built-in translator when it can (free, instant, nothing leaves the device), otherwise by the server's AI (Hinglish handled too)
 - Polls: the host asks a question, everyone votes, results update live; final results go into the notes
 - Shared whiteboard (Excalidraw): everyone draws on one board in real time; a picture of it is kept with the notes
 - AI recap: "Recap so far" with decisions, open questions and to-dos heard, refreshed every minute
