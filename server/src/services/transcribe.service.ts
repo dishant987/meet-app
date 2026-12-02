@@ -140,10 +140,12 @@ export async function withRecording(meetingId: string, captions: Line[]): Promis
   const rec = await newestWithAudio(meetingId);
   const segs = rec?.transcriptStatus === "READY" ? ((rec.transcript as Segment[] | null) ?? []) : [];
   if (!rec || segs.length === 0) return captions;
-  if (segs.filter((s) => !s.speaker).length > segs.length / 2) return captions;
   const start = recordingStart(rec);
   const end = start + rec.durationSec * 1000;
   const outside = captions.filter((c) => c.spokenAt.getTime() < start || c.spokenAt.getTime() > end);
+  // only fall back when there are captions for that time to fall back to (none at all: the recording is all we have)
+  const captionsInside = captions.length - outside.length;
+  if (captionsInside > 0 && segs.filter((s) => !s.speaker).length > segs.length / 2) return captions;
   const recorded = segs.map((s) => ({ speakerName: s.speaker ?? "Someone", text: s.text, spokenAt: new Date(start + s.start * 1000) }));
   return [...outside, ...recorded].sort((a, b) => a.spokenAt.getTime() - b.spokenAt.getTime());
 }

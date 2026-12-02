@@ -134,7 +134,7 @@ export const startRecordingBody = hostBody.extend({
   mimeType: z.string().regex(/^video\/(webm|mp4)(;.*)?$/, "Only WebM or MP4 video"),
   durationSec: z.number().int().min(0).max(24 * 3600),
   // the small audio-only copy for "Improve with the recording" (browsers that can't make one leave it out)
-  audioMimeType: z.string().regex(/^audio\/(webm|ogg|mp4)(;.*)?$/, "Only WebM, Ogg or MP4 audio").optional(),
+  audioMimeType: z.string().regex(/^audio\/webm(;.*)?$/, "Only WebM audio").optional(), // stored and sent to Whisper as .webm
 });
 export const recordingParams = roomCodeParams.extend({ id: z.string().min(1).max(40) });
 

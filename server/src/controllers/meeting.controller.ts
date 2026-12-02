@@ -266,7 +266,8 @@ export async function translateNotes(req: Request<{ roomCode: string }>, res: Re
 }
 
 export async function improveTranscript(req: Request<{ roomCode: string }>, res: Response) {
-  res.status(202).json({ success: true, data: await transcribeService.improveTranscript(req.params.roomCode, access(req)) });
+  const data = await transcribeService.improveTranscript(req.params.roomCode, access(req));
+  res.status(data.status === "READY" ? 200 : 202).json({ success: true, data }); // READY: already done, nothing started
 }
 
 export async function improvedTranscript(req: Request<{ roomCode: string }>, res: Response) {

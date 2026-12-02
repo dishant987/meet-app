@@ -429,6 +429,18 @@ test("improve with the recording: Whisper transcript with speakers from captions
   assert.equal(failed.error, "Something went wrong. Try again in a minute.", "provider replies stay in the logs");
   assert.equal(await prisma.transcript.count({ where: { meetingId: m2.id } }), 1, "captions kept");
 
+  // no live captions at all: the notes come from the recording, even though nobody can be named
+  aiReply = () => chatAnswer(JSON.stringify(NOTES));
+  aiBodies.length = 0;
+  const { roomCode: r3, hostKey: k3 } = await meetingWithSpeech([]);
+  const m3 = await prisma.meeting.findUniqueOrThrow({ where: { roomCode: r3 } });
+  await prisma.recording.create({
+    data: { meetingId: m3.id, storageKey: `test/${r3}.webm`, audioKey: `test/${r3}-audio.webm`, mimeType: "video/webm", durationSec: 30, status: "READY", transcriptStatus: "READY", transcript: [{ start: 1, end: 3, text: "Budget is approved.", speaker: null }] },
+  });
+  await call("POST", `/meetings/${r3}/end`, { hostKey: k3 });
+  await waitForNotes(r3, { "x-host-key": k3 });
+  assert.match(aiBodies.find((b) => b.includes("Transcript (UTC times)")) ?? "", /Someone: Budget is approved./);
+
   // a job whose function died stays PENDING: after a few minutes it counts as failed and can be started again
   await prisma.recording.updateMany({ where: { meetingId: m2.id }, data: { transcriptStatus: "PENDING", transcriptAt: new Date(Date.now() - 10 * 60_000) } });
   const stuck = (await json(await call("GET", `/meetings/${r2}/transcript/improved`, undefined, { "x-host-key": k2 }))).data;
