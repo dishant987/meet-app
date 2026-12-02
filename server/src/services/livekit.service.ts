@@ -1,5 +1,6 @@
 import { AccessToken, DataPacket_Kind, RoomServiceClient, TrackSource } from "livekit-server-sdk";
 import { env } from "../config/env.js";
+import { timed } from "../utils/timed.js";
 
 export async function createJoinToken(roomCode: string, identity: string, name: string, attributes?: Record<string, string>) {
   const at = new AccessToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, { identity, name, ttl: "6h", attributes });
@@ -19,16 +20,14 @@ const rooms = () => new RoomServiceClient(env.LIVEKIT_URL.replace(/^ws/, "http")
 
 /** Disconnects everyone. A room that's already gone is fine. */
 export async function closeRoom(roomCode: string) {
-  await rooms()
-    .deleteRoom(roomCode)
-    .catch(() => {});
+  await timed("livekit deleteRoom", rooms().deleteRoom(roomCode)).catch(() => {});
 }
 
 /** True when nobody is connected or the room no longer exists. If LiveKit can't be reached we say "not empty",
  * so a live meeting is never ended by mistake. */
 export async function isRoomEmpty(roomCode: string) {
   try {
-    return (await rooms().listParticipants(roomCode)).length === 0;
+    return (await timed("livekit listParticipants", rooms().listParticipants(roomCode))).length === 0;
   } catch (err) {
     return /not.?found|does not exist/i.test(String((err as Error)?.message));
   }
@@ -37,7 +36,7 @@ export async function isRoomEmpty(roomCode: string) {
 /** How many people are in the call now (0 if the room isn't open). Unknown (LiveKit unreachable) = 0: never blocks a join. */
 export async function roomSize(roomCode: string) {
   try {
-    return (await rooms().listParticipants(roomCode)).length;
+    return (await timed("livekit listParticipants", rooms().listParticipants(roomCode))).length;
   } catch {
     return 0;
   }

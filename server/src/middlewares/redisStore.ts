@@ -1,6 +1,7 @@
 import { Redis } from "@upstash/redis";
 import type { IncrementResponse, Options, Store } from "express-rate-limit";
 import { env } from "../config/env.js";
+import { timed } from "../utils/timed.js";
 
 // One client for all limiters; null when Upstash isn't configured (local development → memory store).
 // Accepts both Upstash's own names and the KV_* names Vercel's Upstash integration adds.
@@ -26,11 +27,11 @@ class UpstashStore implements Store {
     this.windowMs = options.windowMs;
   }
   async increment(key: string): Promise<IncrementResponse> {
-    const [hits, ttl] = await this.client.eval<[string], [number, number]>(INCREMENT, [this.prefix + key], [String(this.windowMs)]);
+    const [hits, ttl] = await timed("redis rate-limit", this.client.eval<[string], [number, number]>(INCREMENT, [this.prefix + key], [String(this.windowMs)]));
     return { totalHits: hits, resetTime: new Date(Date.now() + (ttl > 0 ? ttl : this.windowMs)) };
   }
   async decrement(key: string) {
-    await this.client.eval(DECREMENT, [this.prefix + key], []);
+    await timed("redis rate-limit", this.client.eval(DECREMENT, [this.prefix + key], []));
   }
   async resetKey(key: string) {
     await this.client.del(this.prefix + key);
