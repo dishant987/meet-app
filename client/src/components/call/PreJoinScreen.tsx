@@ -8,7 +8,7 @@ import { useAudioLevel } from "@/lib/audioLevel";
 import { ArrowRight, Camera, Loader2, Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { cn } from "cn";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { deviceErrorToast } from "@/lib/deviceErrors";
+import { deviceHelp } from "@/lib/deviceErrors";
 import { useAuth } from "@/lib/auth";
 import { assetUrl, type Meeting } from "@/lib/api";
 import { Avatar } from "./Avatar";
@@ -108,8 +108,8 @@ export function PreJoinScreen({ meeting, joining, onJoin }: Props) {
   const [deviceError, setDeviceError] = useState<MediaDeviceFailure | "other" | null>(null);
   // Must be stable: usePreviewTracks restarts the camera and mic whenever this function changes.
   const onDeviceError = useCallback((err: Error) => {
+    // shown in the preview itself (no pop-up: on phones it covered the Join button)
     setDeviceError(MediaDeviceFailure.getFailure(err) ?? "other");
-    deviceErrorToast(err);
   }, []);
   const tracks = usePreviewTracks(options, onDeviceError);
   const videoTrack = tracks?.find((t) => t.kind === Track.Kind.Video) as LocalVideoTrack | undefined;
@@ -155,9 +155,9 @@ export function PreJoinScreen({ meeting, joining, onJoin }: Props) {
                 {!choices.videoEnabled
                   ? "Camera is off"
                   : deviceError === MediaDeviceFailure.PermissionDenied
-                    ? "Camera is blocked. Allow it in your browser's address bar."
+                    ? deviceHelp(MediaDeviceFailure.PermissionDenied)
                     : deviceError
-                      ? "Camera unavailable. You can still join."
+                      ? `${deviceHelp(deviceError === "other" ? undefined : deviceError)} You can still join.`
                       : "Starting camera…"}
               </p>
             </div>

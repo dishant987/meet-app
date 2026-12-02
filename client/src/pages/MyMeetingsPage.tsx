@@ -187,8 +187,9 @@ export function MyMeetingsPage() {
       </div>
 
       {/* search + filters */}
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row">
-        <label className="flex h-11 items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-brand sm:flex-1">
+      {/* one row only on wide screens: next to the sidebar the space is narrower than the screen */}
+      <div className="mb-3 flex flex-col gap-2 lg:flex-row">
+        <label className="flex h-11 items-center gap-2 rounded-2xl border border-border bg-card px-3 focus-within:border-brand lg:flex-1">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="sr-only">Search meetings</span>
           <input
@@ -205,11 +206,11 @@ export function MyMeetingsPage() {
             </button>
           )}
         </label>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
+        <div className="grid grid-cols-2 gap-2 lg:flex">
           <SelectMenu
             label="Role"
             icon={UserRound}
-            className="sm:w-48"
+            className="lg:w-48"
             value={query.role}
             onChange={(role) => update({ role })}
             options={ROLES.map(([value, label]) => ({ value, label }))}
@@ -217,7 +218,7 @@ export function MyMeetingsPage() {
           <SelectMenu
             label="Sort"
             icon={ArrowUpDown}
-            className="sm:w-48"
+            className="lg:w-48"
             value={query.sort}
             onChange={(sort) => update({ sort })}
             options={SORTS.map(([value, label]) => ({ value, label }))}

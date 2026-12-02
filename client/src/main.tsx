@@ -15,6 +15,7 @@ import { AuthProvider } from "@/lib/auth";
 import { PageLoading } from "@/components/PageLoading";
 import { IdleLogout } from "@/components/IdleLogout";
 import { registerServiceWorker } from "@/lib/install";
+import { useWide } from "@/lib/useWide";
 
 const RELOAD_FLAG = "meetapp-reloaded-for-update";
 
@@ -139,18 +140,19 @@ const load = (el: ReactNode, dark = false) => (
 function Root() {
   // the meeting screens are always dark, so their pop-ups are too (whatever the site theme is)
   const inMeeting = !!matchPath("/m/:roomCode", useLocation().pathname);
+  const wide = useWide();
   return (
     <>
       <IdleLogout />
       <Outlet />
-      {/* Bottom-left like Google Meet; offset keeps it above the call's control bar.
-          In meetings the wrapper switches the colours to the dark set (it adds no box of its own). */}
+      {/* Desktop: bottom-left like Google Meet, above the call's control bar. Phones and tablets: in a call just above
+          the dock (never over the dock or the side panel's tabs), elsewhere top centre. In meetings the colours are dark. */}
       <div className={inMeeting ? "dark contents" : "contents"}>
         <Toaster
           richColors
-          position="bottom-left"
-          offset={{ bottom: 96, left: 16 }}
-          mobileOffset={{ bottom: 84, left: 8, right: 8 }}
+          position={wide ? "bottom-left" : inMeeting ? "bottom-center" : "top-center"}
+          offset={wide ? { bottom: 96, left: 16 } : inMeeting ? { bottom: 92 } : { top: 12 }}
+          mobileOffset={inMeeting ? { bottom: 84, left: 8, right: 8 } : { top: 8, left: 8, right: 8 }}
           {...(inMeeting && { theme: "dark" as const })}
         />
       </div>

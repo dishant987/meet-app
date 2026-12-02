@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { useWide } from "@/lib/useWide";
 import { PageSkeleton } from "@/components/PageLoading";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Link, Navigate, Outlet, useLocation, useMatch } from "react-router";
@@ -184,12 +185,15 @@ function InstallButton({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-/** Signed-in area: sidebar on desktop, a slide-out menu on phones. Sends signed-out visitors to Sign in. */
+/** Signed-in area: sidebar on desktop (icons only on tablets), a slide-out menu on phones. Sends signed-out visitors to Sign in. */
 export function AppShell() {
   const { user, loading } = useAuth();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsedChoice, setCollapsed] = useState(readCollapsed);
+  const wide = useWide();
+  // tablets: icons only (names show as tooltips): a full sidebar would leave pages a phone-sized space
+  const collapsed = collapsedChoice || !wide;
   const toggleCollapsed = () =>
     setCollapsed((c) => {
       try {
@@ -219,7 +223,7 @@ export function AppShell() {
           collapsed ? "w-[4.5rem]" : "w-64",
         )}
       >
-        <Sidebar collapsed={collapsed} onToggle={toggleCollapsed} />
+        <Sidebar collapsed={collapsed} onToggle={wide ? toggleCollapsed : undefined} />
       </aside>
 
       {/* phones */}
