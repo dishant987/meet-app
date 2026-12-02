@@ -26,7 +26,7 @@ const LIVE_PROMPT = `You follow a meeting that is still going on, from its live 
 Write, in plain English:
 - summary: 2-5 short bullet sentences: what the meeting is about and where it stands now.
 - decisions: things clearly agreed so far (none if nothing was agreed).
-- openQuestions: questions raised and not answered yet.
+- openQuestions: questions someone in the meeting raised and nobody answered yet. Never add your own questions.
 - todos: tasks someone took on, with the owner's name when it was said.
 Use only what is in the text. Never invent names, dates or numbers. Captions can have speech-to-text mistakes: read them sensibly.
 A goal or plan that was only mentioned ("today we want to decide X") is not a decision: say what is still to be decided.
